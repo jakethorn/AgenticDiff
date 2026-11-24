@@ -227,6 +227,7 @@ export class DiffBridge {
   async reanalyze(params: {
     baseline?: string;
     snapshotId?: string;
+    demoId?: 'ts' | 'cpp';
     preserveDecisionsFromSessionId?: string;
   }): Promise<DiffSession> {
     if (this.mode === 'mcp' && this.mcpApp) {

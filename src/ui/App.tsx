@@ -28,11 +28,14 @@ import type {
 } from '../core/types.js';
 import { DiffBridge, type BridgeCapabilities } from './bridge.js';
 import { RawDiffView } from './components/RawDiffView.js';
+import { RefactorGraphView } from './components/RefactorGraphView.js';
 import { ReviewFooter } from './components/ReviewFooter.js';
+import { SemanticFileView } from './components/SemanticFileView.js';
 import { SymbolCard } from './components/SymbolCard.js';
+import { WalkthroughView } from './components/WalkthroughView.js';
 import { formatExplainRequestForAgent, formatReviewForAgent } from './review-format.js';
 
-type ActiveTab = 'workspace' | 'raw' | 'walkthrough' | 'semantic-file' | 'graph';
+type ActiveTab = 'workspace' | 'walkthrough' | 'semantic-file' | 'graph' | 'raw';
 type RailSelection =
   | { kind: 'all' }
   | { kind: 'decision'; id: string }
@@ -43,7 +46,7 @@ type KindFilter = 'all' | 'relocated' | 'split_merge' | 'flagged';
 function baselineValue(session: DiffSession): string {
   if (session.baseline.kind === 'git') return `git:${session.baseline.ref}`;
   if (session.baseline.kind === 'snapshot') return `snap:${session.baseline.snapshotId}`;
-  return 'demo';
+  return `demo:${session.baseline.demoId ?? 'ts'}`;
 }
 
 export const App: React.FC = () => {
@@ -189,7 +192,10 @@ export const App: React.FC = () => {
     setLoadingMsg('Re-analyzing diff…');
     try {
       let next: DiffSession;
-      if (encoded.startsWith('snap:')) {
+      if (encoded.startsWith('demo:')) {
+        const demoId = encoded.slice('demo:'.length) === 'cpp' ? 'cpp' : 'ts';
+        next = await bridge.reanalyze({ demoId });
+      } else if (encoded.startsWith('snap:')) {
         next = await bridge.reanalyze({
           snapshotId: encoded.slice('snap:'.length),
           preserveDecisionsFromSessionId: session.sessionId,
@@ -397,7 +403,7 @@ export const App: React.FC = () => {
                   ? `git:${b.ref}`
                   : b.kind === 'snapshot'
                     ? `snap:${b.snapshotId}`
-                    : 'demo';
+                    : `demo:${b.demoId ?? 'ts'}`;
               return (
                 <option key={val} value={val}>
                   {b.label}
@@ -496,21 +502,11 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className={`tab-btn ${activeTab === 'raw' ? 'active' : ''}`}
-            onClick={() => setActiveTab('raw')}
-          >
-            <FileCode2 size={14} />
-            <span>Raw Diff</span>
-          </button>
-
-          <button
-            type="button"
             className={`tab-btn ${activeTab === 'walkthrough' ? 'active' : ''}`}
             onClick={() => setActiveTab('walkthrough')}
           >
             <ListChecks size={14} />
             <span>Walkthrough</span>
-            <span className="tab-badge">M2</span>
           </button>
 
           <button
@@ -520,7 +516,6 @@ export const App: React.FC = () => {
           >
             <Columns2 size={14} />
             <span>Semantic File</span>
-            <span className="tab-badge">M2</span>
           </button>
 
           <button
@@ -530,7 +525,15 @@ export const App: React.FC = () => {
           >
             <Network size={14} />
             <span>Refactor Graph</span>
-            <span className="tab-badge">M2</span>
+          </button>
+
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'raw' ? 'active' : ''}`}
+            onClick={() => setActiveTab('raw')}
+          >
+            <FileCode2 size={14} />
+            <span>Raw Diff</span>
           </button>
         </div>
 
@@ -945,6 +948,53 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'walkthrough' && (
+        <WalkthroughView
+          session={session}
+          reviewState={reviewState}
+          defaultCardLayout={defaultCardLayout}
+          canOpenFile={capabilities.canOpenWorkspaceFile}
+          onSetDecisionStatus={handleSetDecisionStatus}
+          onSetCorrStatus={handleSetCorrStatus}
+          onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
+          onOpenFile={handleOpenFile}
+          onJumpToCorrespondence={(corrId) => {
+            setActiveTab('workspace');
+            handleJumpToCorrespondence(corrId);
+          }}
+          onAskExplain={() => void handleAskExplain()}
+        />
+      )}
+
+      {activeTab === 'semantic-file' && (
+        <SemanticFileView
+          session={session}
+          reviewState={reviewState}
+          initialFilePath={selection.kind === 'file' ? selection.path : undefined}
+          canOpenFile={capabilities.canOpenWorkspaceFile}
+          onSetCorrStatus={handleSetCorrStatus}
+          onOpenFile={handleOpenFile}
+        />
+      )}
+
+      {activeTab === 'graph' && (
+        <RefactorGraphView
+          session={session}
+          reviewState={reviewState}
+          defaultCardLayout={defaultCardLayout}
+          canOpenFile={capabilities.canOpenWorkspaceFile}
+          onSetCorrStatus={handleSetCorrStatus}
+          onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
+          onSelectDecisionInWorkspace={(decId) => {
+            setActiveTab('workspace');
+            setSelection({ kind: 'decision', id: decId });
+          }}
+          onOpenFile={handleOpenFile}
+        />
+      )}
+
       {activeTab === 'raw' && (
         <RawDiffView
           sessionId={session.sessionId}
@@ -953,46 +1003,6 @@ export const App: React.FC = () => {
           bridge={bridge}
           onToast={showToast}
         />
-      )}
-
-      {(activeTab === 'walkthrough' ||
-        activeTab === 'semantic-file' ||
-        activeTab === 'graph') && (
-        <div className="canvas" style={{ flex: 1 }}>
-          <div className="m2-preview">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="badge badge-renamed">Milestone 2 View</span>
-              <h2 style={{ margin: 0, fontSize: 16 }}>
-                {activeTab === 'walkthrough' && 'Guided Decision Walkthrough'}
-                {activeTab === 'semantic-file' && 'Semantic File Side-by-Side Diff'}
-                {activeTab === 'graph' && 'Visual Refactor Graph'}
-              </h2>
-            </div>
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-              {activeTab === 'walkthrough' &&
-                'Steps through each agent decision one-by-one with a review progress bar and per-step sign-off, powered directly by this session’s canonical decisions[] graph.'}
-              {activeTab === 'semantic-file' &&
-                'Renders a full two-column file view aligned by matched AST symbols rather than raw line numbers, with cross-location move connectors and colored decision tags.'}
-              {activeTab === 'graph' &&
-                'Visualizes symbol transforms (renames, moves, 1→N splits, N→1 merges, and cross-file links) as an interactive node-link graph with expandable inline code diffs.'}
-            </p>
-            <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-              Current session already provides <strong>{session.decisions.length}</strong> decisions,{' '}
-              <strong>{changedCorrespondences.length}</strong> typed correspondences, and{' '}
-              <strong>{Object.keys(session.entities).length}</strong> parsed AST entities ready for
-              this view.
-            </div>
-            <div>
-              <button
-                type="button"
-                className="icon-btn primary"
-                onClick={() => setActiveTab('workspace')}
-              >
-                Back to Workspace
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* ==================== REVIEW FOOTER ==================== */}

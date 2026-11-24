@@ -158,8 +158,11 @@ function resolveSymbolRef(
 ): ExtractedEntityInternal | undefined {
   const targetFile = normalizePath(ref.file);
   const targetSym = ref.symbol.trim();
+  const targetNoParams = targetSym.replace(/\(.*\)$/, '');
 
   const available = candidates.filter((c) => !usedIds.has(c.id));
+  const matchesFile = (c: ExtractedEntityInternal) =>
+    c.filePath === targetFile || c.filePath.endsWith(`/${targetFile}`);
 
   // 1. Exact file + exact qualifiedName
   const exactQualified = available.find(
@@ -167,15 +170,25 @@ function resolveSymbolRef(
   );
   if (exactQualified) return exactQualified;
 
-  // 2. Exact file + exact short name
-  const exactName = available.find((c) => c.filePath === targetFile && c.name === targetSym);
+  // 2. Exact file + exact short name or namespace-tail match (e.g. `PacketBuffer::push` for `app::net::PacketBuffer::push`)
+  const exactName = available.find(
+    (c) =>
+      c.filePath === targetFile &&
+      (c.name === targetSym ||
+        c.qualifiedName.endsWith(`::${targetSym}`) ||
+        c.qualifiedName.replace(/\(.*\)$/, '') === targetNoParams ||
+        c.qualifiedName.replace(/\(.*\)$/, '').endsWith(`::${targetNoParams}`))
+  );
   if (exactName) return exactName;
 
   // 3. Suffix file path match (e.g., user/agent gave `matcher.ts` instead of `src/core/matcher.ts`)
   const suffixFileMatch = available.find(
     (c) =>
-      (c.filePath.endsWith(`/${targetFile}`) || c.filePath === targetFile) &&
-      (c.qualifiedName === targetSym || c.name === targetSym)
+      matchesFile(c) &&
+      (c.qualifiedName === targetSym ||
+        c.name === targetSym ||
+        c.qualifiedName.endsWith(`::${targetSym}`) ||
+        c.qualifiedName.replace(/\(.*\)$/, '').endsWith(`::${targetNoParams}`))
   );
   if (suffixFileMatch) return suffixFileMatch;
 
@@ -183,8 +196,10 @@ function resolveSymbolRef(
   const lowerSym = targetSym.toLowerCase();
   return available.find(
     (c) =>
-      (c.filePath === targetFile || c.filePath.endsWith(`/${targetFile}`)) &&
-      (c.qualifiedName.toLowerCase() === lowerSym || c.name.toLowerCase() === lowerSym)
+      matchesFile(c) &&
+      (c.qualifiedName.toLowerCase() === lowerSym ||
+        c.name.toLowerCase() === lowerSym ||
+        c.qualifiedName.toLowerCase().endsWith(`::${lowerSym}`))
   );
 }
 
@@ -680,9 +695,85 @@ export function matchWorkspace(input: MatchWorkspaceInput): MatchWorkspaceOutput
   }
 
   // =========================================================================
-  // Cross-File Linking (TS interface/type <-> usage, and ready for C/C++ .hpp <-> .cpp)
+  // Cross-File Linking:
+  // 1) Header <-> Source declaration/definition pairing (.h/.hpp <-> .c/.cpp, .d.ts <-> .ts)
+  // 2) Interface/Type/Struct usage across files
   // =========================================================================
   const changedCorrs = correspondences.filter((c) => c.kind !== 'unchanged');
+
+  const isHeaderFile = (fp: string): boolean => /\.(h|hpp|hh|hxx|d\.ts)$/i.test(fp);
+  const isSourceFile = (fp: string): boolean => /\.(c|cpp|cc|cxx|ts|tsx)$/i.test(fp) && !isHeaderFile(fp);
+  const baseStem = (fp: string): string =>
+    path
+      .basename(fp)
+      .replace(/\.d\.ts$/i, '')
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase();
+  const stripOverloadParams = (qname: string): string => qname.replace(/\(.*\)$/, '');
+
+  const headerCorrs = changedCorrs.filter((c) => isHeaderFile(c.primaryFilePath));
+  const sourceCorrs = changedCorrs.filter((c) => isSourceFile(c.primaryFilePath));
+
+  for (const hCorr of headerCorrs) {
+    const hEntities = [...hCorr.newEntityIds, ...hCorr.oldEntityIds]
+      .map((id) => internalEntityMap.get(id))
+      .filter((e): e is ExtractedEntityInternal => Boolean(e))
+      .filter((e) => e.kind === 'function' || e.kind === 'method');
+
+    if (hEntities.length === 0) continue;
+
+    for (const sCorr of sourceCorrs) {
+      if (hCorr.id === sCorr.id) continue;
+      const sEntities = [...sCorr.newEntityIds, ...sCorr.oldEntityIds]
+        .map((id) => internalEntityMap.get(id))
+        .filter((e): e is ExtractedEntityInternal => Boolean(e))
+        .filter((e) => e.kind === 'function' || e.kind === 'method');
+
+      if (sEntities.length === 0) continue;
+
+      let matched = false;
+      for (const he of hEntities) {
+        const hBase = stripOverloadParams(he.qualifiedName);
+        for (const se of sEntities) {
+          const sBase = stripOverloadParams(se.qualifiedName);
+          const sameQualified =
+            hBase === sBase ||
+            hBase.endsWith(`::${sBase}`) ||
+            sBase.endsWith(`::${hBase}`);
+          if (!sameQualified) continue;
+
+          // Match exact signatureHash for overload safety, OR unique non-overloaded name with matching file stem
+          const sameSig = he.signatureHash === se.signatureHash;
+          const neitherOverloaded = !he.qualifiedName.includes('(') && !se.qualifiedName.includes('(');
+          const sameStem = baseStem(he.filePath) === baseStem(se.filePath);
+
+          if (sameSig || (neitherOverloaded && sameStem)) {
+            matched = true;
+            break;
+          }
+        }
+        if (matched) break;
+      }
+
+      if (matched) {
+        if (!hCorr.crossFileLinks.some((l) => l.targetCorrespondenceId === sCorr.id)) {
+          hCorr.crossFileLinks.push({
+            targetCorrespondenceId: sCorr.id,
+            kind: 'declaration_definition',
+            label: `Definition in ${path.basename(sCorr.primaryFilePath)}`,
+          });
+        }
+        if (!sCorr.crossFileLinks.some((l) => l.targetCorrespondenceId === hCorr.id)) {
+          sCorr.crossFileLinks.push({
+            targetCorrespondenceId: hCorr.id,
+            kind: 'declaration_definition',
+            label: `Declaration in ${path.basename(hCorr.primaryFilePath)}`,
+          });
+        }
+      }
+    }
+  }
+
   const typeDefCorrs = changedCorrs.filter((c) =>
     [...c.oldEntityIds, ...c.newEntityIds].some((id) => {
       const kind = internalEntityMap.get(id)?.kind;
@@ -746,14 +837,22 @@ export function matchWorkspace(input: MatchWorkspaceInput): MatchWorkspaceOutput
   const matchesSymbol = (corr: Correspondence, sym: string): boolean => {
     const target = sym.trim();
     const lower = target.toLowerCase();
+    const targetNoParams = lower.replace(/\(.*\)$/, '');
     for (const id of [...corr.oldEntityIds, ...corr.newEntityIds]) {
       const e = internalEntityMap.get(id);
       if (!e) continue;
+      const qLower = e.qualifiedName.toLowerCase();
+      const nLower = e.name.toLowerCase();
       if (
         e.qualifiedName === target ||
         e.name === target ||
-        e.qualifiedName.toLowerCase() === lower ||
-        e.name.toLowerCase() === lower
+        qLower === lower ||
+        nLower === lower ||
+        qLower.endsWith(`::${lower}`) ||
+        (!target.includes('(') &&
+          (qLower.replace(/\(.*\)$/, '') === targetNoParams ||
+            qLower.replace(/\(.*\)$/, '').endsWith(`::${targetNoParams}`) ||
+            nLower.replace(/\(.*\)$/, '') === targetNoParams))
       ) {
         return true;
       }

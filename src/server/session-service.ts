@@ -18,7 +18,7 @@ import type {
   ReviewState,
   SnapshotMeta,
 } from '../core/types.js';
-import { loadDemoScenario } from './demo-loader.js';
+import { DEMO_REGISTRY, loadDemoScenario, type DemoId } from './demo-loader.js';
 import { DiskPersistenceStore } from './persistence.js';
 
 export class SessionService {
@@ -123,16 +123,22 @@ export class SessionService {
     return { session, filePairs };
   }
 
-  async createDemoSession(): Promise<{ session: DiffSession; filePairs: FileDiffPair[] }> {
-    const scenario = await loadDemoScenario();
+  async createDemoSession(demoId: DemoId = 'ts'): Promise<{ session: DiffSession; filePairs: FileDiffPair[] }> {
+    const scenario = await loadDemoScenario(demoId);
     const baseline: BaselineInfo = {
       kind: 'demo',
-      label: `Demo Fixture: ${scenario.name}`,
+      demoId: scenario.id,
+      label: `Demo: ${scenario.name}`,
     };
+    const availableBaselines: BaselineInfo[] = DEMO_REGISTRY.map((d) => ({
+      kind: 'demo',
+      demoId: d.id,
+      label: d.label,
+    }));
     const session = await analyzeFilePairs({
       repoRoot: scenario.repoRoot,
       baseline,
-      availableBaselines: [baseline],
+      availableBaselines,
       filePairs: scenario.filePairs,
       input: scenario.input,
     });
@@ -166,8 +172,14 @@ export class SessionService {
     repoPath?: string;
     baseline?: string;
     snapshotId?: string;
+    demoId?: DemoId;
     preserveDecisionsFromSessionId?: string;
   }): Promise<DiffSession> {
+    if (params.demoId) {
+      const { session } = await this.createDemoSession(params.demoId);
+      return session;
+    }
+
     const prevInput = params.preserveDecisionsFromSessionId
       ? this.lastInputBySession.get(params.preserveDecisionsFromSessionId)
       : undefined;
@@ -175,7 +187,8 @@ export class SessionService {
     if (params.preserveDecisionsFromSessionId) {
       const prev = await this.store.getSessionBundle(params.preserveDecisionsFromSessionId);
       if (prev?.session.baseline.kind === 'demo') {
-        const { session } = await this.createDemoSession();
+        const id = (prev.session.baseline.demoId === 'cpp' ? 'cpp' : 'ts') as DemoId;
+        const { session } = await this.createDemoSession(id);
         return session;
       }
     }

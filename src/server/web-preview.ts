@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import type { ReviewState } from '../core/types.js';
+import type { DemoId } from './demo-loader.js';
 import { SessionService } from './session-service.js';
 
 interface CliOptions {
@@ -8,6 +9,7 @@ interface CliOptions {
   repoPath: string;
   baseline: string;
   demo: boolean;
+  demoId: DemoId;
 }
 
 function parseArgs(argv: string[]): CliOptions {
@@ -15,11 +17,21 @@ function parseArgs(argv: string[]): CliOptions {
   let repoPath = process.cwd();
   let baseline = 'HEAD';
   let demo = false;
+  let demoId: DemoId = 'ts';
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--demo') {
       demo = true;
+      const next = argv[i + 1];
+      if (next === 'cpp' || next === 'ts') {
+        demoId = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--demo=')) {
+      demo = true;
+      const val = arg.slice('--demo='.length);
+      demoId = val === 'cpp' ? 'cpp' : 'ts';
     } else if (arg === '--port' && argv[i + 1]) {
       port = Number(argv[++i]) || 4177;
     } else if (arg.startsWith('--port=')) {
@@ -35,7 +47,7 @@ function parseArgs(argv: string[]): CliOptions {
     }
   }
 
-  return { port, repoPath, baseline, demo };
+  return { port, repoPath, baseline, demo, demoId };
 }
 
 async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
@@ -60,7 +72,7 @@ export async function startWebPreviewServer(options: CliOptions): Promise<http.S
   const service = new SessionService();
 
   let currentSession = options.demo
-    ? (await service.createDemoSession()).session
+    ? (await service.createDemoSession(options.demoId)).session
     : (await service.analyzeRepository({ repoPath: options.repoPath, baseline: options.baseline })).session;
 
   const server = http.createServer(async (req, res) => {
@@ -107,10 +119,13 @@ export async function startWebPreviewServer(options: CliOptions): Promise<http.S
           baseline?: string;
           snapshotId?: string;
           demo?: boolean;
+          demoId?: DemoId;
           preserveDecisionsFromSessionId?: string;
         };
-        if (body.demo) {
-          currentSession = (await service.createDemoSession()).session;
+        if (body.demoId) {
+          currentSession = (await service.createDemoSession(body.demoId)).session;
+        } else if (body.demo) {
+          currentSession = (await service.createDemoSession(options.demoId)).session;
         } else {
           currentSession = await service.reanalyze({
             repoPath: options.repoPath,

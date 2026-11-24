@@ -3,7 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FileDiffPair, PresentDiffInput } from '../core/types.js';
 
+export type DemoId = 'ts' | 'cpp';
+
 export interface DemoScenario {
+  id: DemoId;
   name: string;
   repoRoot: string;
   filePairs: FileDiffPair[];
@@ -24,14 +27,19 @@ interface FixtureManifest {
   correspondences: PresentDiffInput['correspondences'];
 }
 
-function resolveFixtureDir(): string {
+export const DEMO_REGISTRY: Array<{ id: DemoId; folder: string; label: string }> = [
+  { id: 'ts', folder: 'ts-refactor', label: 'Demo: TypeScript Account Refactor' },
+  { id: 'cpp', folder: 'cpp-refactor', label: 'Demo: C/C++ PacketBuffer Refactor' },
+];
+
+function resolveFixtureDir(demoId: DemoId): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  // Works from both src/server/ (tsx) and dist/server/ (compiled)
-  return path.resolve(here, '..', '..', 'fixtures', 'ts-refactor');
+  const entry = DEMO_REGISTRY.find((d) => d.id === demoId) ?? DEMO_REGISTRY[0]!;
+  return path.resolve(here, '..', '..', 'fixtures', entry.folder);
 }
 
-export async function loadDemoScenario(): Promise<DemoScenario> {
-  const fixtureDir = resolveFixtureDir();
+export async function loadDemoScenario(demoId: DemoId = 'ts'): Promise<DemoScenario> {
+  const fixtureDir = resolveFixtureDir(demoId);
   const manifestPath = path.join(fixtureDir, 'manifest.json');
   const raw = await fs.readFile(manifestPath, 'utf8');
   const manifest = JSON.parse(raw) as FixtureManifest;
@@ -54,6 +62,7 @@ export async function loadDemoScenario(): Promise<DemoScenario> {
   }
 
   return {
+    id: demoId,
     name: manifest.name,
     repoRoot: fixtureDir,
     filePairs,

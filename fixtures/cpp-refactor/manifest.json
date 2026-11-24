@@ -1,0 +1,87 @@
+{
+  "name": "C/C++ PacketBuffer Refactor",
+  "summary": "Renamed and relocated PacketBuffer::parseFrame to decodeFrame, updated string push overload across .hpp/.cpp, split flushToSocket, and enabled TLS checksum macro guard.",
+  "files": [
+    {
+      "path": "include/packet_buffer.hpp",
+      "status": "modified",
+      "oldFile": "old/include/packet_buffer.hpp",
+      "newFile": "new/include/packet_buffer.hpp"
+    },
+    {
+      "path": "src/packet_buffer.cpp",
+      "status": "modified",
+      "oldFile": "old/src/packet_buffer.cpp",
+      "newFile": "new/src/packet_buffer.cpp"
+    },
+    {
+      "path": "src/crc_util.c",
+      "status": "modified",
+      "oldFile": "old/src/crc_util.c",
+      "newFile": "new/src/crc_util.c"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "cpp-d1",
+      "title": "Rename parseFrame to decodeFrame and add strict CRC validation",
+      "rationale": "Clarifies wire decoding semantics across header and implementation while inserting resetStats at the top of packet_buffer.cpp.",
+      "category": "refactor",
+      "files": ["include/packet_buffer.hpp", "src/packet_buffer.cpp"],
+      "symbols": ["PacketBuffer::parseFrame", "PacketBuffer::decodeFrame", "PacketBuffer::resetStats"]
+    },
+    {
+      "id": "cpp-d2",
+      "title": "Switch string overload of PacketBuffer::push to std::string_view with empty check",
+      "rationale": "Avoids unnecessary string copies and rejects empty payloads while leaving the uint32_t overload untouched.",
+      "category": "bugfix",
+      "files": ["include/packet_buffer.hpp", "src/packet_buffer.cpp"],
+      "symbols": [
+        "app::net::PacketBuffer::push(const std::string&)",
+        "app::net::PacketBuffer::push(std::string_view)"
+      ]
+    },
+    {
+      "id": "cpp-d3",
+      "title": "Split flushToSocket into validateHeader and transmitFrames",
+      "rationale": "Separates header sanity checks from socket writes so frame validation can run without a live file descriptor.",
+      "category": "refactor",
+      "files": ["include/packet_buffer.hpp", "src/packet_buffer.cpp"],
+      "symbols": ["PacketBuffer::flushToSocket", "PacketBuffer::validateHeader", "PacketBuffer::transmitFrames"]
+    },
+    {
+      "id": "cpp-d4",
+      "title": "Raise MAX_FRAME_BYTES and harden TLS checksum preprocessor path",
+      "rationale": "Supports jumbo frames up to 8192 bytes and logs TLS verification failures under ENABLE_TLS_CHECKSUM.",
+      "category": "feature",
+      "files": ["include/packet_buffer.hpp", "src/packet_buffer.cpp"],
+      "symbols": ["MAX_FRAME_BYTES", "#ifdef ENABLE_TLS_CHECKSUM", "includes"]
+    }
+  ],
+  "correspondences": [
+    {
+      "kind": "rename",
+      "from": [{ "file": "include/packet_buffer.hpp", "symbol": "app::net::PacketBuffer::parseFrame" }],
+      "to": [{ "file": "include/packet_buffer.hpp", "symbol": "app::net::PacketBuffer::decodeFrame" }],
+      "decisionId": "cpp-d1",
+      "note": "Renamed header declaration and added strict_crc flag."
+    },
+    {
+      "kind": "rename",
+      "from": [{ "file": "src/packet_buffer.cpp", "symbol": "app::net::PacketBuffer::parseFrame" }],
+      "to": [{ "file": "src/packet_buffer.cpp", "symbol": "app::net::PacketBuffer::decodeFrame" }],
+      "decisionId": "cpp-d1",
+      "note": "Renamed and relocated below PacketBuffer::capacity while resetStats occupied lines 12-21."
+    },
+    {
+      "kind": "split",
+      "from": [{ "file": "src/packet_buffer.cpp", "symbol": "app::net::PacketBuffer::flushToSocket" }],
+      "to": [
+        { "file": "src/packet_buffer.cpp", "symbol": "app::net::PacketBuffer::validateHeader" },
+        { "file": "src/packet_buffer.cpp", "symbol": "app::net::PacketBuffer::transmitFrames" }
+      ],
+      "decisionId": "cpp-d3",
+      "note": "Extracted pure header verification before socket transmission."
+    }
+  ]
+}

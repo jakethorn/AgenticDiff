@@ -10,6 +10,7 @@ import { matchWorkspace } from './matcher.js';
 import { normalizePath, parserRegistry, type ExtractedEntityInternal } from './parser/registry.js';
 // Ensure built-in extractors are registered
 import './parser/ts-extractor.js';
+import './parser/cpp-extractor.js';
 
 export interface AnalyzeFilePairsOptions {
   sessionId?: string;

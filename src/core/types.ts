@@ -212,7 +212,7 @@ export interface ReviewState {
 export type BaselineInfo =
   | { kind: 'git'; ref: string; commitShort?: string; label: string }
   | { kind: 'snapshot'; snapshotId: string; label: string; createdAt: string }
-  | { kind: 'demo'; label: string };
+  | { kind: 'demo'; demoId?: string; label: string };
 
 export interface SnapshotMeta {
   snapshotId: string;

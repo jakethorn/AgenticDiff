@@ -259,9 +259,9 @@ export function createMcpServer(service: SessionService): McpServer {
         repoPath: z.string().optional().describe('Optional repository path (defaults to cwd)'),
         baseline: z.string().optional().describe('Optional git ref (defaults to HEAD)'),
         demo: z
-          .boolean()
+          .union([z.boolean(), z.enum(['ts', 'cpp'])])
           .optional()
-          .describe('When true, loads the built-in TypeScript refactor showcase fixture'),
+          .describe('When true or "ts"/"cpp", loads the built-in refactor showcase fixture'),
       },
       _meta: {
         ui: {
@@ -278,7 +278,8 @@ export function createMcpServer(service: SessionService): McpServer {
     async (args) => {
       let session: DiffSession | null = null;
       if (args.demo) {
-        session = (await service.createDemoSession()).session;
+        const demoId = args.demo === 'cpp' ? 'cpp' : 'ts';
+        session = (await service.createDemoSession(demoId)).session;
       } else if (!args.repoPath && !args.baseline) {
         session = await service.getSession();
       }
@@ -391,6 +392,7 @@ export function createMcpServer(service: SessionService): McpServer {
         repoPath: z.string().optional(),
         baseline: z.string().optional(),
         snapshotId: z.string().optional(),
+        demoId: z.enum(['ts', 'cpp']).optional(),
         preserveDecisionsFromSessionId: z.string().optional(),
       },
       _meta: {
