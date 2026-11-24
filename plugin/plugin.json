@@ -1,0 +1,12 @@
+{
+  "name": "agentic-diff",
+  "displayName": "Agentic Semantic Diff",
+  "description": "AST-aware, agent-intent-driven semantic diff viewer that aligns moved, renamed, and split symbols and audits 100% changed-line coverage.",
+  "version": "0.1.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show a semantic diff of my current changes grouped by logical decision",
+    "Snapshot my dirty working tree, refactor this module, and open the semantic diff for review",
+    "Inspect unexplained or moved symbol changes against HEAD"
+  ]
+}

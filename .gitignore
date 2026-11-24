@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.agentic-diff/
+*.log
+.DS_Store
+Thumbs.db

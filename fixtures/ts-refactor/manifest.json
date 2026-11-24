@@ -1,0 +1,77 @@
+{
+  "name": "Account Pipeline Refactor",
+  "summary": "Renamed and relocated account parser with strict validation, split submit handler into validator + persistence, updated AccountRecord type and AccountCard UI.",
+  "files": [
+    {
+      "path": "src/types.ts",
+      "status": "modified",
+      "oldFile": "old/src/types.ts",
+      "newFile": "new/src/types.ts"
+    },
+    {
+      "path": "src/processor.ts",
+      "status": "modified",
+      "oldFile": "old/src/processor.ts",
+      "newFile": "new/src/processor.ts"
+    },
+    {
+      "path": "src/AccountCard.tsx",
+      "status": "modified",
+      "oldFile": "old/src/AccountCard.tsx",
+      "newFile": "new/src/AccountCard.tsx"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d1",
+      "title": "Extend AccountRecord with strict verification metadata",
+      "rationale": "Downstream UI and audit logs need to know whether an account passed strict schema validation and when normalization occurred.",
+      "category": "types",
+      "files": ["src/types.ts"],
+      "symbols": ["AccountRecord"]
+    },
+    {
+      "id": "d2",
+      "title": "Rename parseUser to normalizeAccount and relocate below audit formatter",
+      "rationale": "Clarifies responsibility, adds an opt-in strict mode check, and groups normalization helpers next to submission logic while adding request header builder at the top of the module.",
+      "category": "refactor",
+      "files": ["src/processor.ts"],
+      "symbols": ["parseUser", "normalizeAccount", "buildDefaultHeaders"]
+    },
+    {
+      "id": "d3",
+      "title": "Split handleAccountSubmit into validateAccountPayload and persistAccountRecord",
+      "rationale": "Separates pure validation rules from async storage I/O so validation can be unit-tested without mocking AccountStore.",
+      "category": "refactor",
+      "files": ["src/processor.ts"],
+      "symbols": ["handleAccountSubmit", "validateAccountPayload", "persistAccountRecord"]
+    },
+    {
+      "id": "d4",
+      "title": "Render verification badge in AccountCard component",
+      "rationale": "Surfaces strictVerified status directly to reviewers in the account summary card.",
+      "category": "feature",
+      "files": ["src/AccountCard.tsx"],
+      "symbols": ["AccountCard"]
+    }
+  ],
+  "correspondences": [
+    {
+      "kind": "rename",
+      "from": [{ "file": "src/processor.ts", "symbol": "parseUser" }],
+      "to": [{ "file": "src/processor.ts", "symbol": "normalizeAccount" }],
+      "decisionId": "d2",
+      "note": "Renamed, added strict parameter, and moved below formatAuditLine while buildDefaultHeaders took lines 5-16."
+    },
+    {
+      "kind": "split",
+      "from": [{ "file": "src/processor.ts", "symbol": "handleAccountSubmit" }],
+      "to": [
+        { "file": "src/processor.ts", "symbol": "validateAccountPayload" },
+        { "file": "src/processor.ts", "symbol": "persistAccountRecord" }
+      ],
+      "decisionId": "d3",
+      "note": "Extracted pure field validation out of handleAccountSubmit into validateAccountPayload."
+    }
+  ]
+}

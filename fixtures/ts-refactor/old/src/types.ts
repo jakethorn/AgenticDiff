@@ -1,0 +1,10 @@
+export interface AccountRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'admin' | 'member';
+}
+
+export interface AccountStore {
+  save(record: AccountRecord): Promise<string>;
+}
