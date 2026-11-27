@@ -1,9 +1,10 @@
 {
   "mcpServers": {
     "agentic-diff": {
-      "command": "node",
+      "command": "npx",
       "args": [
-        "__REPO_ROOT__/dist/server/mcp-server.js",
+        "-y",
+        "agentic-diff-checker",
         "--data-dir=${PLUGIN_DATA}"
       ]
     }

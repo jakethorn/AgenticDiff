@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   registerAppResource,
   registerAppTool,
@@ -478,8 +480,8 @@ export function createMcpServer(service: SessionService): McpServer {
   return server;
 }
 
-async function main(): Promise<void> {
-  const dataDir = parseDataDirArg(process.argv.slice(2));
+export async function runMcpServer(argv: string[] = process.argv.slice(2)): Promise<void> {
+  const dataDir = parseDataDirArg(argv);
   const service = new SessionService(dataDir);
   const server = createMcpServer(service);
   const transport = new StdioServerTransport();
@@ -487,12 +489,18 @@ async function main(): Promise<void> {
   console.error('[agentic-diff] MCP server connected on stdio');
 }
 
-const isDirectEntry =
-  process.argv[1] &&
-  (process.argv[1].endsWith('mcp-server.js') || process.argv[1].endsWith('mcp-server.ts'));
+function isDirectEntry(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    return fs.realpathSync(invoked) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return invoked.endsWith('mcp-server.js') || invoked.endsWith('mcp-server.ts');
+  }
+}
 
-if (isDirectEntry) {
-  main().catch((err) => {
+if (isDirectEntry()) {
+  runMcpServer().catch((err) => {
     console.error('[agentic-diff] Fatal error:', err);
     process.exit(1);
   });

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import type { ReviewState } from '../core/types.js';
 import type { DemoId } from './demo-loader.js';
 import { SessionService } from './session-service.js';
@@ -171,13 +173,23 @@ export async function startWebPreviewServer(options: CliOptions): Promise<http.S
   return server;
 }
 
-const isDirectEntry =
-  process.argv[1] &&
-  (process.argv[1].endsWith('web-preview.ts') || process.argv[1].endsWith('web-preview.js'));
+export async function runWebPreviewCli(argv: string[] = process.argv.slice(2)): Promise<http.Server> {
+  const opts = parseArgs(argv);
+  return startWebPreviewServer(opts);
+}
 
-if (isDirectEntry) {
-  const opts = parseArgs(process.argv.slice(2));
-  startWebPreviewServer(opts).catch((err) => {
+function isDirectEntry(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    return fs.realpathSync(invoked) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return invoked.endsWith('web-preview.ts') || invoked.endsWith('web-preview.js');
+  }
+}
+
+if (isDirectEntry()) {
+  runWebPreviewCli().catch((err) => {
     console.error('[agentic-diff] Failed to start web preview:', err);
     process.exit(1);
   });

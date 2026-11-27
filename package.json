@@ -1,9 +1,42 @@
 {
   "name": "agentic-diff-checker",
-  "version": "0.1.0",
-  "description": "AST-aware, agent-intent-driven semantic diff MCP App for Antigravity, Claude, and standalone local web preview",
+  "version": "0.2.0",
+  "description": "AST-aware, agent-intent-driven semantic diff MCP App with UML Diff, Tests, and standalone web preview",
+  "license": "MIT",
   "type": "module",
-  "private": true,
+  "bin": {
+    "agentic-diff-checker": "dist/server/cli.js",
+    "agentic-diff": "dist/server/cli.js"
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "fixtures",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "semantic-diff",
+    "diff-viewer",
+    "tree-sitter",
+    "antigravity",
+    "claude",
+    "code-review",
+    "uml"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jakethorn/AgenticDiffChecker.git"
+  },
+  "homepage": "https://github.com/jakethorn/AgenticDiffChecker#readme",
+  "bugs": {
+    "url": "https://github.com/jakethorn/AgenticDiffChecker/issues"
+  },
   "scripts": {
     "build:ui": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
@@ -12,29 +45,30 @@
     "preview:web": "tsx src/server/web-preview.ts",
     "preview:demo": "tsx src/server/web-preview.ts --demo ts",
     "preview:demo-cpp": "tsx src/server/web-preview.ts --demo cpp",
-    "start:mcp": "node dist/server/mcp-server.js",
+    "start:mcp": "node dist/server/cli.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "install:plugin": "node scripts/install.mjs"
+    "install:plugin": "node scripts/install.mjs",
+    "prepublishOnly": "npm run build && npm run typecheck && npm test"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.1.4",
     "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "diff": "^8.0.2",
-    "lucide-react": "^1.79.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "tree-sitter-wasms": "^0.1.13",
     "web-tree-sitter": "0.24.7",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "lucide-react": "^1.79.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",
