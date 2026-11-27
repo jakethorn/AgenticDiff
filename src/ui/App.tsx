@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Boxes,
   Check,
   CheckCircle2,
@@ -37,10 +38,11 @@ import { DiffBridge, type BridgeCapabilities } from './bridge.js';
 import {
   collectDecisionFiles,
   DecisionsView,
-  filterDecisions,
 } from './components/DecisionsView.js';
 import { FileDiffCard } from './components/FileDiffCard.js';
 import { FileTree } from './components/FileTree.js';
+import { HowToView } from './components/HowToView.js';
+import { OverviewSummary } from './components/OverviewSummary.js';
 import { RawDiffView } from './components/RawDiffView.js';
 import { ReviewFooter } from './components/ReviewFooter.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
@@ -48,7 +50,7 @@ import { TestsView } from './components/TestsView.js';
 import { UmlDiffView } from './components/UmlDiffView.js';
 import { formatExplainRequestForAgent, formatReviewForAgent } from './review-format.js';
 
-type ActiveTab = 'workspace' | 'decisions' | 'tests' | 'uml' | 'raw';
+type ActiveTab = 'workspace' | 'decisions' | 'tests' | 'uml' | 'raw' | 'howto';
 type RailSelection =
   | { kind: 'all' }
   | { kind: 'decision'; id: string }
@@ -481,17 +483,15 @@ export const App: React.FC = () => {
     return result;
   }, [filteredCorrespondences, session]);
 
-  const overviewDecisions = useMemo<AgentDecision[]>(() => {
-    if (!session) return [];
-    if (selection.kind === 'decision') {
-      const found = session.decisions.find((d) => d.id === selection.id);
-      return found ? [found] : [];
-    }
-    if (selection.kind === 'all') {
-      return filterDecisions(session.decisions, searchQuery);
-    }
-    return [];
-  }, [searchQuery, selection, session]);
+  const selectedDecision = useMemo<AgentDecision | null>(() => {
+    if (!session || selection.kind !== 'decision') return null;
+    return session.decisions.find((d) => d.id === selection.id) ?? null;
+  }, [selection, session]);
+
+  const showOverviewLanding =
+    selection.kind === 'all' &&
+    searchQuery.trim().length === 0 &&
+    Boolean(session && session.files.length > 0);
 
   if (loading && !session) {
     return (
@@ -716,6 +716,15 @@ export const App: React.FC = () => {
             )}
           </button>
         </div>
+
+        <button
+          type="button"
+          className={`tab-btn tab-btn-right ${activeTab === 'howto' ? 'active' : ''}`}
+          onClick={() => setActiveTab('howto')}
+        >
+          <BookOpen size={14} />
+          <span>How To</span>
+        </button>
       </nav>
 
       {/* ==================== TAB CONTENT ==================== */}
@@ -860,215 +869,230 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {overviewDecisions.map((decision) => {
-              const decisionComments = reviewState.comments.filter(
-                (c) => c.targetType === 'decision' && c.targetId === decision.id
-              );
-              const draft = decisionCommentDrafts[decision.id] ?? '';
-              return (
-                <section key={decision.id} className="decision-banner">
-                  <div className="decision-banner-head">
-                    <div className="decision-title-row">
-                      <span className="badge badge-neutral">{decision.category}</span>
-                      <h2 className="decision-title">{decision.title}</h2>
-                      <span className="delta-add">+{decision.lineDelta.added}</span>
-                      <span className="delta-del">-{decision.lineDelta.deleted}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className={`icon-btn ${
-                          reviewState.decisionStatus[decision.id] === 'approved'
-                            ? 'active-approved'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          handleSetDecisionStatus(
-                            decision.id,
-                            reviewState.decisionStatus[decision.id] === 'approved'
-                              ? 'pending'
-                              : 'approved'
-                          )
-                        }
-                      >
-                        <Check size={13} />
-                        <span>Approve Decision</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`icon-btn ${
-                          reviewState.decisionStatus[decision.id] === 'flagged'
-                            ? 'active-flagged'
-                            : ''
-                        }`}
-                        onClick={() =>
-                          handleSetDecisionStatus(
-                            decision.id,
-                            reviewState.decisionStatus[decision.id] === 'flagged'
-                              ? 'pending'
-                              : 'flagged'
-                          )
-                        }
-                      >
-                        <Flag size={13} />
-                        <span>Flag</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="decision-rationale">{decision.rationale}</p>
-
-                  {decision.warnings.length > 0 && (
-                    <div className="warning-list">
-                      {decision.warnings.map((w, i) => (
-                        <div key={i}>• {w}</div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="decision-banner-comments">
-                    <div className="decision-detail-section-title">
-                      Comments ({decisionComments.length})
-                    </div>
-
-                    {decisionComments.map((c) => (
-                      <div key={c.id} className="comment-item">
-                        <div className="comment-body">{c.body}</div>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ height: 22, padding: '0 5px', border: 'none' }}
-                          onClick={() => handleDeleteComment(c.id)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    ))}
-
-                    <form
-                      className="comment-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!draft.trim()) return;
-                        handleAddComment({
-                          targetType: 'decision',
-                          targetId: decision.id,
-                          targetLabel: `Decision: ${decision.title}`,
-                          body: draft.trim(),
-                        });
-                        setDecisionCommentDrafts((prev) => ({ ...prev, [decision.id]: '' }));
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="comment-input"
-                        style={{ minHeight: 30, height: 30, padding: '0 10px' }}
-                        placeholder="Comment on this decision…"
-                        value={draft}
-                        onChange={(e) =>
-                          setDecisionCommentDrafts((prev) => ({
-                            ...prev,
-                            [decision.id]: e.target.value,
-                          }))
-                        }
-                      />
-                      <button type="submit" className="icon-btn">
-                        Comment
-                      </button>
-                    </form>
-                  </div>
-                </section>
-              );
-            })}
-
-            {selection.kind === 'unexplained' && (
-              <section className="decision-banner unexplained">
-                <div className="decision-title-row">
-                  <AlertTriangle size={16} style={{ color: 'var(--warning)' }} />
-                  <h2 className="decision-title">Unexplained Changes</h2>
-                </div>
-                <p className="decision-rationale" style={{ color: 'var(--text-primary)' }}>
-                  These changes ({audit.unexplainedChangedLines} changed lines) were not referenced
-                  by any agent decision. Inspect them carefully or flag them to ask the agent why
-                  they changed.
-                </p>
-              </section>
-            )}
-
-            {/* One Merged FileDiffCard per File */}
-            {groupedByFile.length === 0 && overviewDecisions.length === 0 ? (
-              <div className="empty-state" style={{ flex: 1 }}>
-                <Layers size={28} />
-                <strong>
-                  {changedCorrespondences.length === 0
-                    ? 'No changes detected'
-                    : 'No matching changes'}
-                </strong>
-                <div>
-                  {changedCorrespondences.length === 0
-                    ? 'Working tree matches the selected baseline.'
-                    : 'Try clearing the active search.'}
-                </div>
-              </div>
+            {showOverviewLanding ? (
+              <OverviewSummary
+                session={session}
+                reviewState={reviewState}
+                onSelectDecision={(decId) => {
+                  setSelection({ kind: 'decision', id: decId });
+                  setDecisionsSelectedId(decId);
+                }}
+                onOpenTab={(tab) => setActiveTab(tab)}
+              />
             ) : (
-              groupedByFile.map(({ filePath, correspondences }) => {
-                const corrIdSet = new Set(correspondences.map((c) => c.id));
-                const fileComments = reviewState.comments.filter(
-                  (c) =>
-                    c.targetType === 'correspondence' &&
-                    (corrIdSet.has(c.targetId) || c.filePath === filePath)
-                );
+              <>
+                {selectedDecision && (() => {
+                  const decision = selectedDecision;
+                  const decisionComments = reviewState.comments.filter(
+                    (c) => c.targetType === 'decision' && c.targetId === decision.id
+                  );
+                  const draft = decisionCommentDrafts[decision.id] ?? '';
+                  return (
+                    <section key={decision.id} className="decision-banner">
+                      <div className="decision-banner-head">
+                        <div className="decision-title-row">
+                          <span className="badge badge-neutral">{decision.category}</span>
+                          <h2 className="decision-title">{decision.title}</h2>
+                          <span className="delta-add">+{decision.lineDelta.added}</span>
+                          <span className="delta-del">-{decision.lineDelta.deleted}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className={`icon-btn ${
+                              reviewState.decisionStatus[decision.id] === 'approved'
+                                ? 'active-approved'
+                                : ''
+                            }`}
+                            onClick={() =>
+                              handleSetDecisionStatus(
+                                decision.id,
+                                reviewState.decisionStatus[decision.id] === 'approved'
+                                  ? 'pending'
+                                  : 'approved'
+                              )
+                            }
+                          >
+                            <Check size={13} />
+                            <span>Approve Decision</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`icon-btn ${
+                              reviewState.decisionStatus[decision.id] === 'flagged'
+                                ? 'active-flagged'
+                                : ''
+                            }`}
+                            onClick={() =>
+                              handleSetDecisionStatus(
+                                decision.id,
+                                reviewState.decisionStatus[decision.id] === 'flagged'
+                                  ? 'pending'
+                                  : 'flagged'
+                              )
+                            }
+                          >
+                            <Flag size={13} />
+                            <span>Flag</span>
+                          </button>
+                        </div>
+                      </div>
 
-                return (
-                  <FileDiffCard
-                    key={filePath}
-                    filePath={filePath}
-                    fileStatus={fileStatusByPath.get(filePath)}
-                    correspondences={correspondences}
-                    entities={session.entities}
-                    fileContext={session.fileContexts?.[filePath]}
-                    decisions={session.decisions}
-                    hasAgentMetadata={audit.hasAgentMetadata}
-                    correspondenceStatus={reviewState.correspondenceStatus}
-                    comments={fileComments}
-                    bufferLines={bufferLines}
-                    defaultLayout={defaultCardLayout}
-                    collapsed={
-                      selection.kind === 'decision'
-                        ? !decisionExpandedCards.has(filePath)
-                        : collapsedFileCards.has(filePath)
-                    }
-                    autoCollapseOnReview={groupedByFile.length > 1}
-                    onToggleCollapsed={(next) => {
-                      if (selection.kind === 'decision') {
-                        setDecisionExpandedCards((prev) => {
-                          const updated = new Set(prev);
-                          if (next) {
-                            updated.delete(filePath);
+                      <p className="decision-rationale">{decision.rationale}</p>
+
+                      {decision.warnings.length > 0 && (
+                        <div className="warning-list">
+                          {decision.warnings.map((w, i) => (
+                            <div key={i}>• {w}</div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="decision-banner-comments">
+                        <div className="decision-detail-section-title">
+                          Comments ({decisionComments.length})
+                        </div>
+
+                        {decisionComments.map((c) => (
+                          <div key={c.id} className="comment-item">
+                            <div className="comment-body">{c.body}</div>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ height: 22, padding: '0 5px', border: 'none' }}
+                              onClick={() => handleDeleteComment(c.id)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        ))}
+
+                        <form
+                          className="comment-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!draft.trim()) return;
+                            handleAddComment({
+                              targetType: 'decision',
+                              targetId: decision.id,
+                              targetLabel: `Decision: ${decision.title}`,
+                              body: draft.trim(),
+                            });
+                            setDecisionCommentDrafts((prev) => ({ ...prev, [decision.id]: '' }));
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="comment-input"
+                            style={{ minHeight: 30, height: 30, padding: '0 10px' }}
+                            placeholder="Comment on this decision…"
+                            value={draft}
+                            onChange={(e) =>
+                              setDecisionCommentDrafts((prev) => ({
+                                ...prev,
+                                [decision.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <button type="submit" className="icon-btn">
+                            Comment
+                          </button>
+                        </form>
+                      </div>
+                    </section>
+                  );
+                })()}
+
+                {selection.kind === 'unexplained' && (
+                  <section className="decision-banner unexplained">
+                    <div className="decision-title-row">
+                      <AlertTriangle size={16} style={{ color: 'var(--warning)' }} />
+                      <h2 className="decision-title">Unexplained Changes</h2>
+                    </div>
+                    <p className="decision-rationale" style={{ color: 'var(--text-primary)' }}>
+                      These changes ({audit.unexplainedChangedLines} changed lines) were not referenced
+                      by any agent decision. Inspect them carefully or flag them to ask the agent why
+                      they changed.
+                    </p>
+                  </section>
+                )}
+
+                {/* One Merged FileDiffCard per File */}
+                {groupedByFile.length === 0 && !selectedDecision ? (
+                  <div className="empty-state" style={{ flex: 1 }}>
+                    <Layers size={28} />
+                    <strong>
+                      {changedCorrespondences.length === 0
+                        ? 'No changes detected'
+                        : 'No matching changes'}
+                    </strong>
+                    <div>
+                      {changedCorrespondences.length === 0
+                        ? 'Working tree matches the selected baseline.'
+                        : 'Try clearing the active search.'}
+                    </div>
+                  </div>
+                ) : (
+                  groupedByFile.map(({ filePath, correspondences }) => {
+                    const corrIdSet = new Set(correspondences.map((c) => c.id));
+                    const fileComments = reviewState.comments.filter(
+                      (c) =>
+                        c.targetType === 'correspondence' &&
+                        (corrIdSet.has(c.targetId) || c.filePath === filePath)
+                    );
+
+                    return (
+                      <FileDiffCard
+                        key={filePath}
+                        filePath={filePath}
+                        fileStatus={fileStatusByPath.get(filePath)}
+                        correspondences={correspondences}
+                        entities={session.entities}
+                        fileContext={session.fileContexts?.[filePath]}
+                        decisions={session.decisions}
+                        hasAgentMetadata={audit.hasAgentMetadata}
+                        correspondenceStatus={reviewState.correspondenceStatus}
+                        comments={fileComments}
+                        bufferLines={bufferLines}
+                        defaultLayout={defaultCardLayout}
+                        collapsed={
+                          selection.kind === 'decision'
+                            ? !decisionExpandedCards.has(filePath)
+                            : collapsedFileCards.has(filePath)
+                        }
+                        autoCollapseOnReview={groupedByFile.length > 1}
+                        onToggleCollapsed={(next) => {
+                          if (selection.kind === 'decision') {
+                            setDecisionExpandedCards((prev) => {
+                              const updated = new Set(prev);
+                              if (next) {
+                                updated.delete(filePath);
+                              } else {
+                                updated.add(filePath);
+                              }
+                              return updated;
+                            });
                           } else {
-                            updated.add(filePath);
+                            handleSetFileCardCollapsed(filePath, next);
                           }
-                          return updated;
-                        });
-                      } else {
-                        handleSetFileCardCollapsed(filePath, next);
-                      }
-                    }}
-                    onSetCorrespondencesStatus={handleSetCorrespondencesStatus}
-                    onAddComment={(corrId, label, body) =>
-                      handleAddComment({
-                        targetType: 'correspondence',
-                        targetId: corrId,
-                        targetLabel: label,
-                        filePath,
-                        body,
-                      })
-                    }
-                    onDeleteComment={handleDeleteComment}
-                    onSelectDecision={(decId) => setSelection({ kind: 'decision', id: decId })}
-                  />
-                );
-              })
+                        }}
+                        onSetCorrespondencesStatus={handleSetCorrespondencesStatus}
+                        onAddComment={(corrId, label, body) =>
+                          handleAddComment({
+                            targetType: 'correspondence',
+                            targetId: corrId,
+                            targetLabel: label,
+                            filePath,
+                            body,
+                          })
+                        }
+                        onDeleteComment={handleDeleteComment}
+                        onSelectDecision={(decId) => setSelection({ kind: 'decision', id: decId })}
+                      />
+                    );
+                  })
+                )}
+              </>
             )}
           </main>
         </div>
@@ -1138,6 +1162,13 @@ export const App: React.FC = () => {
           onSetAllCollapsed={handleSetAllCollapsed}
           onRevealFile={handleRevealFile}
           bridge={bridge}
+        />
+      )}
+
+      {activeTab === 'howto' && (
+        <HowToView
+          railOpen={railOpen}
+          onOpenTab={(tab) => setActiveTab(tab)}
         />
       )}
 
