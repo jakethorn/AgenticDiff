@@ -443,7 +443,7 @@ export const DecisionsView: React.FC<DecisionsViewProps> = ({
                       }}
                       title={
                         entry.existsInSessionFiles
-                          ? `Open ${entry.filePath} in Raw Diff`
+                          ? `Open ${entry.filePath} in Files`
                           : `${entry.filePath} is not in this diff's changed file list`
                       }
                     >
@@ -467,7 +467,7 @@ export const DecisionsView: React.FC<DecisionsViewProps> = ({
                         {entry.existsInSessionFiles && (
                           <span className="decision-file-open-link">
                             <FileCode2 size={12} />
-                            <span>Open in Raw Diff</span>
+                            <span>Open in Files</span>
                           </span>
                         )}
                       </div>

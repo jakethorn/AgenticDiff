@@ -1204,10 +1204,10 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
                         type="button"
                         className="icon-btn"
                         onClick={() => onOpenInWorkspace(primaryPreviewFile)}
-                        title={`Open ${primaryPreviewFile} in Workspace`}
+                        title={`Open ${primaryPreviewFile} in Overview`}
                       >
                         <ExternalLink size={12} />
-                        <span>Open in Workspace</span>
+                        <span>Open in Overview</span>
                       </button>
                     )}
 
@@ -1267,10 +1267,10 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
                               type="button"
                               className="file-link-btn"
                               onClick={() => onOpenInWorkspace(fileEntry.filePath)}
-                              title={`Open ${fileEntry.filePath} in Workspace`}
+                              title={`Open ${fileEntry.filePath} in Overview`}
                             >
                               <ExternalLink size={10} />
-                              <span>Workspace</span>
+                              <span>Overview</span>
                             </button>
                           </div>
                         </div>

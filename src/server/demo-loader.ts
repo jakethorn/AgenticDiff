@@ -25,6 +25,7 @@ interface FixtureManifest {
   }>;
   decisions: PresentDiffInput['decisions'];
   correspondences: PresentDiffInput['correspondences'];
+  testReport?: PresentDiffInput['testReport'];
 }
 
 export const DEMO_REGISTRY: Array<{ id: DemoId; folder: string; label: string }> = [
@@ -70,6 +71,7 @@ export async function loadDemoScenario(demoId: DemoId = 'ts'): Promise<DemoScena
       summary: manifest.summary,
       decisions: manifest.decisions,
       correspondences: manifest.correspondences,
+      testReport: manifest.testReport,
     },
   };
 }

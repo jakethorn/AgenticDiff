@@ -73,6 +73,59 @@ const CorrespondenceHintSchema = z.object({
   note: z.string().optional().describe('Brief explanation of this rename, move, split, or merge'),
 });
 
+const TestCaseInputSchema = z.object({
+  id: z.string().optional().describe('Optional stable test case ID'),
+  name: z.string().describe('Test case name or description'),
+  status: z.enum(['passed', 'failed', 'skipped']),
+  durationMs: z.number().optional().describe('Execution duration in milliseconds'),
+  isNew: z.boolean().optional().describe('True if this test case was added or updated for this diff'),
+  failureMessage: z.string().optional().describe('Assertion error or stack trace when status is failed'),
+});
+
+const TestSuiteInputSchema = z.object({
+  id: z.string().optional().describe('Optional stable suite ID'),
+  name: z.string().describe('Suite name or test file path (e.g. "tests/uml-view.test.ts")'),
+  kind: z.enum(['unit', 'integration', 'e2e']).optional().default('unit'),
+  filePath: z.string().optional().describe('Optional repo-relative path to the test file'),
+  command: z.string().optional().describe('Exact test command executed'),
+  durationMs: z.number().optional().describe('Suite execution duration in milliseconds'),
+  passed: z.number().optional().describe('Passed count when individual cases are omitted'),
+  failed: z.number().optional().describe('Failed count when individual cases are omitted'),
+  skipped: z.number().optional().describe('Skipped count when individual cases are omitted'),
+  cases: z.array(TestCaseInputSchema).optional().describe('Individual test case results'),
+  decisionIds: z.array(z.string()).optional().describe('Decision IDs verified by this suite'),
+  output: z.string().optional().describe('Optional console output snippet for this suite'),
+});
+
+const BuildCheckInputSchema = z.object({
+  id: z.string().optional().describe('Optional stable check ID'),
+  name: z.string().describe('Check name (e.g. "TypeScript typecheck", "Vite UI build")'),
+  kind: z.enum(['typecheck', 'build', 'lint', 'other']).optional().default('other'),
+  command: z.string().optional().describe('Exact command executed'),
+  status: z.enum(['passed', 'failed']),
+  durationMs: z.number().optional().describe('Check duration in milliseconds'),
+  summary: z.string().optional().describe('Short summary of the check outcome'),
+  output: z.string().optional().describe('Optional command output snippet'),
+});
+
+const ManualCheckInputSchema = z.object({
+  id: z.string().optional().describe('Optional stable manual check ID'),
+  title: z.string().describe('Short title of the manual or browser verification performed'),
+  kind: z.enum(['manual', 'browser', 'visual']).optional().default('manual'),
+  status: z.enum(['passed', 'failed', 'skipped']),
+  expected: z.string().optional().describe('Expected behavior verified'),
+  observed: z.string().describe('Actual observed result (supports multi-paragraph notes)'),
+  decisionIds: z.array(z.string()).optional().describe('Decision IDs verified by this check'),
+  filePaths: z.array(z.string()).optional().describe('Repo-relative files verified by this check'),
+});
+
+const TestReportInputSchema = z.object({
+  summaryText: z.string().optional().describe('Optional high-level verification summary'),
+  suites: z.array(TestSuiteInputSchema).optional().describe('Automated unit/integration/e2e test suites run'),
+  checks: z.array(BuildCheckInputSchema).optional().describe('Typecheck, build, or lint commands run'),
+  manualChecks: z.array(ManualCheckInputSchema).optional().describe('Manual, browser, or visual checks performed'),
+});
+
 const ReviewCommentSchema = z.object({
   id: z.string(),
   targetType: z.enum(['decision', 'correspondence', 'general']),
@@ -112,6 +165,12 @@ function buildSessionSummaryText(session: DiffSession): string {
   }
   if (audit.hintWarnings.length > 0) {
     lines.push(`Hint warnings: ${audit.hintWarnings.join(' | ')}`);
+  }
+  if (session.testReport) {
+    const t = session.testReport.totals;
+    lines.push(
+      `Verification: ${t.passedCases}/${t.totalCases} tests passed, ${t.passedChecks}/${t.totalChecks} build checks passed, ${t.passedManual}/${t.totalManual} manual checks passed${t.hasFailures ? ' (FAILURES PRESENT)' : ''}`
+    );
   }
   return lines.join('\n');
 }
@@ -224,6 +283,9 @@ export function createMcpServer(service: SessionService): McpServer {
           .array(CorrespondenceHintSchema)
           .optional()
           .describe('Explicit symbol rename, move, split (1->N), or merge (N->1) hints'),
+        testReport: TestReportInputSchema.optional().describe(
+          'Optional structured test & verification report (automated suites, build/typecheck checks, and manual/browser checks)'
+        ),
       },
       _meta: {
         ui: {
@@ -242,6 +304,7 @@ export function createMcpServer(service: SessionService): McpServer {
         summary: args.summary,
         decisions: args.decisions,
         correspondences: args.correspondences,
+        testReport: args.testReport,
       };
       const { session } = await service.analyzeRepository(input);
       return {

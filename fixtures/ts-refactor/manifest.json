@@ -73,5 +73,47 @@
       "decisionId": "d3",
       "note": "Extracted pure field validation out of handleAccountSubmit into validateAccountPayload."
     }
-  ]
+  ],
+  "testReport": {
+    "summaryText": "Verified account normalization, split validation/persistence pipeline, and AccountCard verification badge with Vitest, TypeScript strict check, and browser render check.",
+    "suites": [
+      {
+        "id": "ts-suite-processor",
+        "name": "tests/processor.test.ts",
+        "kind": "unit",
+        "filePath": "src/processor.ts",
+        "command": "npx vitest run tests/processor.test.ts",
+        "durationMs": 64,
+        "decisionIds": ["d2", "d3"],
+        "cases": [
+          { "name": "normalizeAccount enforces strict mode validation", "status": "passed", "durationMs": 14, "isNew": true },
+          { "name": "validateAccountPayload runs without mocking AccountStore", "status": "passed", "durationMs": 18, "isNew": true },
+          { "name": "persistAccountRecord writes normalized record with headers", "status": "passed", "durationMs": 32 }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "id": "ts-check-tsc",
+        "name": "TypeScript Typecheck",
+        "kind": "typecheck",
+        "command": "npm run typecheck",
+        "status": "passed",
+        "durationMs": 980,
+        "summary": "Zero strict TypeScript diagnostics."
+      }
+    ],
+    "manualChecks": [
+      {
+        "id": "ts-manual-card",
+        "title": "Verify strictVerified badge renders in AccountCard",
+        "kind": "browser",
+        "status": "passed",
+        "expected": "Verified accounts display green badge; unverified accounts omit badge.",
+        "observed": "Checked both states in dark and light mode with crisp contrast and zero console errors.",
+        "decisionIds": ["d1", "d4"],
+        "filePaths": ["src/AccountCard.tsx", "src/types.ts"]
+      }
+    ]
+  }
 }

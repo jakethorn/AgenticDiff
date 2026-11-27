@@ -200,6 +200,7 @@ export class SessionService {
       summary: prevInput?.summary,
       decisions: prevInput?.decisions,
       correspondences: prevInput?.correspondences,
+      testReport: prevInput?.testReport,
     };
 
     const { session } = await this.analyzeRepository(mergedInput);

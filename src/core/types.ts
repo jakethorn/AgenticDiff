@@ -156,6 +156,133 @@ export interface AgentCorrespondenceHint {
   note?: string;
 }
 
+export type TestCaseStatus = 'passed' | 'failed' | 'skipped';
+export type TestSuiteKind = 'unit' | 'integration' | 'e2e';
+export type BuildCheckKind = 'typecheck' | 'build' | 'lint' | 'other';
+export type ManualCheckKind = 'manual' | 'browser' | 'visual';
+
+export interface TestCaseInput {
+  id?: string;
+  name: string;
+  status: TestCaseStatus;
+  durationMs?: number;
+  isNew?: boolean;
+  failureMessage?: string;
+}
+
+export interface TestSuiteInput {
+  id?: string;
+  name: string;
+  kind?: TestSuiteKind;
+  filePath?: string;
+  command?: string;
+  durationMs?: number;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
+  cases?: TestCaseInput[];
+  decisionIds?: string[];
+  output?: string;
+}
+
+export interface BuildCheckInput {
+  id?: string;
+  name: string;
+  kind?: BuildCheckKind;
+  command?: string;
+  status: 'passed' | 'failed';
+  durationMs?: number;
+  summary?: string;
+  output?: string;
+}
+
+export interface ManualCheckInput {
+  id?: string;
+  title: string;
+  kind?: ManualCheckKind;
+  status: TestCaseStatus;
+  expected?: string;
+  observed: string;
+  decisionIds?: string[];
+  filePaths?: string[];
+}
+
+export interface TestReportInput {
+  summaryText?: string;
+  suites?: TestSuiteInput[];
+  checks?: BuildCheckInput[];
+  manualChecks?: ManualCheckInput[];
+}
+
+export interface TestCaseResult {
+  id: string;
+  name: string;
+  status: TestCaseStatus;
+  durationMs?: number;
+  isNew?: boolean;
+  failureMessage?: string;
+}
+
+export interface TestSuiteResult {
+  id: string;
+  name: string;
+  kind: TestSuiteKind;
+  filePath?: string;
+  command?: string;
+  durationMs?: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  cases: TestCaseResult[];
+  decisionIds: string[];
+  output?: string;
+}
+
+export interface BuildCheckResult {
+  id: string;
+  name: string;
+  kind: BuildCheckKind;
+  command?: string;
+  status: 'passed' | 'failed';
+  durationMs?: number;
+  summary?: string;
+  output?: string;
+}
+
+export interface ManualCheckResult {
+  id: string;
+  title: string;
+  kind: ManualCheckKind;
+  status: TestCaseStatus;
+  expected?: string;
+  observed: string;
+  decisionIds: string[];
+  filePaths: string[];
+}
+
+export interface TestReportSummary {
+  totalCases: number;
+  passedCases: number;
+  failedCases: number;
+  skippedCases: number;
+  newCases: number;
+  totalChecks: number;
+  passedChecks: number;
+  failedChecks: number;
+  totalManual: number;
+  passedManual: number;
+  failedManual: number;
+  hasFailures: boolean;
+}
+
+export interface TestReport {
+  summaryText?: string;
+  suites: TestSuiteResult[];
+  checks: BuildCheckResult[];
+  manualChecks: ManualCheckResult[];
+  totals: TestReportSummary;
+}
+
 export interface PresentDiffInput {
   repoPath?: string;
   baseline?: string;
@@ -163,6 +290,7 @@ export interface PresentDiffInput {
   summary?: string;
   decisions?: AgentDecisionInput[];
   correspondences?: AgentCorrespondenceHint[];
+  testReport?: TestReportInput;
 }
 
 export interface CoverageAudit {
@@ -308,6 +436,7 @@ export interface DiffSession {
   coverageAudit: CoverageAudit;
   reviewState: ReviewState;
   umlGraph?: UmlGraph;
+  testReport?: TestReport;
 }
 
 export interface FileDiffPair {

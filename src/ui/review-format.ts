@@ -96,7 +96,7 @@ export function formatExplainRequestForAgent(session: DiffSession): string {
     .join('\n');
 
   return [
-    `Please group and explain the current changes against baseline \`${session.baseline.label}\` by calling \`present_diff\` with logical decisions and any rename/move/split/merge correspondence hints.`,
+    `Please group and explain the current changes against baseline \`${session.baseline.label}\` by calling \`present_diff\` with logical decisions, any rename/move/split/merge correspondence hints, and a \`testReport\` summarizing automated tests, build checks, and manual checks you ran.`,
     '',
     'Detected semantic changes:',
     symbolBullets || '(no changes detected)',

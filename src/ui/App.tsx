@@ -7,10 +7,10 @@ import {
   Code2,
   FileCode2,
   Flag,
+  FlaskConical,
   GitBranch,
   Layers,
   ListChecks,
-  Network,
   PanelLeft,
   RefreshCw,
   Search,
@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  AgentDecision,
   ApprovalStatus,
   Correspondence,
   DiffSession,
@@ -33,17 +34,21 @@ import {
   normalizeTreeQuery,
 } from '../core/file-tree.js';
 import { DiffBridge, type BridgeCapabilities } from './bridge.js';
-import { collectDecisionFiles, DecisionsView } from './components/DecisionsView.js';
+import {
+  collectDecisionFiles,
+  DecisionsView,
+  filterDecisions,
+} from './components/DecisionsView.js';
 import { FileDiffCard } from './components/FileDiffCard.js';
 import { FileTree } from './components/FileTree.js';
 import { RawDiffView } from './components/RawDiffView.js';
-import { RefactorGraphView } from './components/RefactorGraphView.js';
 import { ReviewFooter } from './components/ReviewFooter.js';
 import { SettingsDialog } from './components/SettingsDialog.js';
+import { TestsView } from './components/TestsView.js';
 import { UmlDiffView } from './components/UmlDiffView.js';
 import { formatExplainRequestForAgent, formatReviewForAgent } from './review-format.js';
 
-type ActiveTab = 'workspace' | 'decisions' | 'uml' | 'graph' | 'raw';
+type ActiveTab = 'workspace' | 'decisions' | 'tests' | 'uml' | 'raw';
 type RailSelection =
   | { kind: 'all' }
   | { kind: 'decision'; id: string }
@@ -78,12 +83,14 @@ export const App: React.FC = () => {
   );
   const [selection, setSelection] = useState<RailSelection>({ kind: 'all' });
   const [decisionsSelectedId, setDecisionsSelectedId] = useState<string | undefined>(undefined);
+  const [selectedTestItemId, setSelectedTestItemId] = useState<string | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
   const [bufferLines, setBufferLines] = useState<number>(5);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [decisionCommentDraft, setDecisionCommentDraft] = useState('');
+  const [decisionCommentDrafts, setDecisionCommentDrafts] = useState<Record<string, string>>({});
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [collapsedFileCards, setCollapsedFileCards] = useState<Set<string>>(() => new Set());
+  const [decisionExpandedCards, setDecisionExpandedCards] = useState<Set<string>>(() => new Set());
 
   const defaultCardLayout: 'split' | 'unified' =
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'split' : 'unified';
@@ -101,6 +108,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     setDecisionsSelectedId(undefined);
+    setSelectedTestItemId(undefined);
   }, [session?.sessionId]);
 
   useEffect(() => {
@@ -160,16 +168,6 @@ export const App: React.FC = () => {
       void persistReview((prev) => ({
         ...prev,
         decisionStatus: { ...prev.decisionStatus, [decisionId]: status },
-      }));
-    },
-    [persistReview]
-  );
-
-  const handleSetCorrStatus = useCallback(
-    (corrId: string, status: ApprovalStatus) => {
-      void persistReview((prev) => ({
-        ...prev,
-        correspondenceStatus: { ...prev.correspondenceStatus, [corrId]: status },
       }));
     },
     [persistReview]
@@ -284,19 +282,17 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleOpenFile = async (filePath: string) => {
-    if (!session) return;
-    const opened = await bridge.openWorkspaceFile(session.repoRoot, filePath);
-    if (!opened) {
-      setSelection({ kind: 'file', path: filePath });
-      showToast(`Filtered to ${filePath}`);
-    }
-  };
-
   useEffect(() => {
     setCollapsedFolders(new Set());
     setCollapsedFileCards(new Set());
+    setDecisionExpandedCards(new Set());
+    setDecisionCommentDrafts({});
   }, [session?.sessionId]);
+
+  const activeWorkspaceDecisionId = selection.kind === 'decision' ? selection.id : '';
+  useEffect(() => {
+    setDecisionExpandedCards(new Set());
+  }, [activeWorkspaceDecisionId]);
 
   const fullFileTree = useMemo(
     () => (session ? buildFileTree(session.files) : []),
@@ -485,10 +481,17 @@ export const App: React.FC = () => {
     return result;
   }, [filteredCorrespondences, session]);
 
-  const selectedDecision = useMemo(() => {
-    if (!session || selection.kind !== 'decision') return null;
-    return session.decisions.find((d) => d.id === selection.id) ?? null;
-  }, [selection, session]);
+  const overviewDecisions = useMemo<AgentDecision[]>(() => {
+    if (!session) return [];
+    if (selection.kind === 'decision') {
+      const found = session.decisions.find((d) => d.id === selection.id);
+      return found ? [found] : [];
+    }
+    if (selection.kind === 'all') {
+      return filterDecisions(session.decisions, searchQuery);
+    }
+    return [];
+  }, [searchQuery, selection, session]);
 
   if (loading && !session) {
     return (
@@ -654,7 +657,7 @@ export const App: React.FC = () => {
             onClick={() => setActiveTab('workspace')}
           >
             <Layers size={14} />
-            <span>Workspace</span>
+            <span>Overview</span>
           </button>
 
           <button
@@ -666,6 +669,18 @@ export const App: React.FC = () => {
             <span>Decisions</span>
             {session.decisions.length > 0 && (
               <span className="tab-badge">{session.decisions.length}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'raw' ? 'active' : ''}`}
+            onClick={() => setActiveTab('raw')}
+          >
+            <FileCode2 size={14} />
+            <span>Files</span>
+            {session.files.length > 0 && (
+              <span className="tab-badge">{session.files.length}</span>
             )}
           </button>
 
@@ -683,20 +698,22 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className={`tab-btn ${activeTab === 'graph' ? 'active' : ''}`}
-            onClick={() => setActiveTab('graph')}
+            className={`tab-btn ${activeTab === 'tests' ? 'active' : ''}`}
+            onClick={() => setActiveTab('tests')}
           >
-            <Network size={14} />
-            <span>Refactor Graph</span>
-          </button>
-
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === 'raw' ? 'active' : ''}`}
-            onClick={() => setActiveTab('raw')}
-          >
-            <FileCode2 size={14} />
-            <span>Raw Diff</span>
+            <FlaskConical size={14} />
+            <span>Tests</span>
+            {session.testReport && (
+              <span
+                className={`tab-badge ${
+                  session.testReport.totals.hasFailures ? 'tab-badge-danger' : ''
+                }`}
+              >
+                {session.testReport.totals.totalCases +
+                  session.testReport.totals.totalChecks +
+                  session.testReport.totals.totalManual}
+              </span>
+            )}
           </button>
         </div>
       </nav>
@@ -843,113 +860,126 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {selectedDecision && (
-              <section className="decision-banner">
-                <div className="decision-banner-head">
-                  <div className="decision-title-row">
-                    <span className="badge badge-neutral">{selectedDecision.category}</span>
-                    <h2 className="decision-title">{selectedDecision.title}</h2>
-                    <span className="delta-add">+{selectedDecision.lineDelta.added}</span>
-                    <span className="delta-del">-{selectedDecision.lineDelta.deleted}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className={`icon-btn ${
-                        reviewState.decisionStatus[selectedDecision.id] === 'approved'
-                          ? 'active-approved'
-                          : ''
-                      }`}
-                      onClick={() =>
-                        handleSetDecisionStatus(
-                          selectedDecision.id,
-                          reviewState.decisionStatus[selectedDecision.id] === 'approved'
-                            ? 'pending'
-                            : 'approved'
-                        )
-                      }
-                    >
-                      <Check size={13} />
-                      <span>Approve Decision</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`icon-btn ${
-                        reviewState.decisionStatus[selectedDecision.id] === 'flagged'
-                          ? 'active-flagged'
-                          : ''
-                      }`}
-                      onClick={() =>
-                        handleSetDecisionStatus(
-                          selectedDecision.id,
-                          reviewState.decisionStatus[selectedDecision.id] === 'flagged'
-                            ? 'pending'
-                            : 'flagged'
-                        )
-                      }
-                    >
-                      <Flag size={13} />
-                      <span>Flag</span>
-                    </button>
-                  </div>
-                </div>
-
-                <p className="decision-rationale">{selectedDecision.rationale}</p>
-
-                {selectedDecision.warnings.length > 0 && (
-                  <div className="warning-list">
-                    {selectedDecision.warnings.map((w, i) => (
-                      <div key={i}>• {w}</div>
-                    ))}
-                  </div>
-                )}
-
-                {reviewState.comments
-                  .filter(
-                    (c) => c.targetType === 'decision' && c.targetId === selectedDecision.id
-                  )
-                  .map((c) => (
-                    <div key={c.id} className="comment-item">
-                      <div className="comment-body">{c.body}</div>
+            {overviewDecisions.map((decision) => {
+              const decisionComments = reviewState.comments.filter(
+                (c) => c.targetType === 'decision' && c.targetId === decision.id
+              );
+              const draft = decisionCommentDrafts[decision.id] ?? '';
+              return (
+                <section key={decision.id} className="decision-banner">
+                  <div className="decision-banner-head">
+                    <div className="decision-title-row">
+                      <span className="badge badge-neutral">{decision.category}</span>
+                      <h2 className="decision-title">{decision.title}</h2>
+                      <span className="delta-add">+{decision.lineDelta.added}</span>
+                      <span className="delta-del">-{decision.lineDelta.deleted}</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
                       <button
                         type="button"
-                        className="icon-btn"
-                        style={{ height: 22, padding: '0 5px', border: 'none' }}
-                        onClick={() => handleDeleteComment(c.id)}
+                        className={`icon-btn ${
+                          reviewState.decisionStatus[decision.id] === 'approved'
+                            ? 'active-approved'
+                            : ''
+                        }`}
+                        onClick={() =>
+                          handleSetDecisionStatus(
+                            decision.id,
+                            reviewState.decisionStatus[decision.id] === 'approved'
+                              ? 'pending'
+                              : 'approved'
+                          )
+                        }
                       >
-                        <Trash2 size={12} />
+                        <Check size={13} />
+                        <span>Approve Decision</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`icon-btn ${
+                          reviewState.decisionStatus[decision.id] === 'flagged'
+                            ? 'active-flagged'
+                            : ''
+                        }`}
+                        onClick={() =>
+                          handleSetDecisionStatus(
+                            decision.id,
+                            reviewState.decisionStatus[decision.id] === 'flagged'
+                              ? 'pending'
+                              : 'flagged'
+                          )
+                        }
+                      >
+                        <Flag size={13} />
+                        <span>Flag</span>
                       </button>
                     </div>
-                  ))}
+                  </div>
 
-                <form
-                  className="comment-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!decisionCommentDraft.trim()) return;
-                    handleAddComment({
-                      targetType: 'decision',
-                      targetId: selectedDecision.id,
-                      targetLabel: `Decision: ${selectedDecision.title}`,
-                      body: decisionCommentDraft.trim(),
-                    });
-                    setDecisionCommentDraft('');
-                  }}
-                >
-                  <input
-                    type="text"
-                    className="comment-input"
-                    style={{ minHeight: 30, height: 30, padding: '0 10px' }}
-                    placeholder="Comment on this decision…"
-                    value={decisionCommentDraft}
-                    onChange={(e) => setDecisionCommentDraft(e.target.value)}
-                  />
-                  <button type="submit" className="icon-btn">
-                    Comment
-                  </button>
-                </form>
-              </section>
-            )}
+                  <p className="decision-rationale">{decision.rationale}</p>
+
+                  {decision.warnings.length > 0 && (
+                    <div className="warning-list">
+                      {decision.warnings.map((w, i) => (
+                        <div key={i}>• {w}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="decision-banner-comments">
+                    <div className="decision-detail-section-title">
+                      Comments ({decisionComments.length})
+                    </div>
+
+                    {decisionComments.map((c) => (
+                      <div key={c.id} className="comment-item">
+                        <div className="comment-body">{c.body}</div>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ height: 22, padding: '0 5px', border: 'none' }}
+                          onClick={() => handleDeleteComment(c.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+
+                    <form
+                      className="comment-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!draft.trim()) return;
+                        handleAddComment({
+                          targetType: 'decision',
+                          targetId: decision.id,
+                          targetLabel: `Decision: ${decision.title}`,
+                          body: draft.trim(),
+                        });
+                        setDecisionCommentDrafts((prev) => ({ ...prev, [decision.id]: '' }));
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="comment-input"
+                        style={{ minHeight: 30, height: 30, padding: '0 10px' }}
+                        placeholder="Comment on this decision…"
+                        value={draft}
+                        onChange={(e) =>
+                          setDecisionCommentDrafts((prev) => ({
+                            ...prev,
+                            [decision.id]: e.target.value,
+                          }))
+                        }
+                      />
+                      <button type="submit" className="icon-btn">
+                        Comment
+                      </button>
+                    </form>
+                  </div>
+                </section>
+              );
+            })}
 
             {selection.kind === 'unexplained' && (
               <section className="decision-banner unexplained">
@@ -966,7 +996,7 @@ export const App: React.FC = () => {
             )}
 
             {/* One Merged FileDiffCard per File */}
-            {groupedByFile.length === 0 ? (
+            {groupedByFile.length === 0 && overviewDecisions.length === 0 ? (
               <div className="empty-state" style={{ flex: 1 }}>
                 <Layers size={28} />
                 <strong>
@@ -1003,9 +1033,27 @@ export const App: React.FC = () => {
                     comments={fileComments}
                     bufferLines={bufferLines}
                     defaultLayout={defaultCardLayout}
-                    collapsed={collapsedFileCards.has(filePath)}
+                    collapsed={
+                      selection.kind === 'decision'
+                        ? !decisionExpandedCards.has(filePath)
+                        : collapsedFileCards.has(filePath)
+                    }
                     autoCollapseOnReview={groupedByFile.length > 1}
-                    onToggleCollapsed={(next) => handleSetFileCardCollapsed(filePath, next)}
+                    onToggleCollapsed={(next) => {
+                      if (selection.kind === 'decision') {
+                        setDecisionExpandedCards((prev) => {
+                          const updated = new Set(prev);
+                          if (next) {
+                            updated.delete(filePath);
+                          } else {
+                            updated.add(filePath);
+                          }
+                          return updated;
+                        });
+                      } else {
+                        handleSetFileCardCollapsed(filePath, next);
+                      }
+                    }}
                     onSetCorrespondencesStatus={handleSetCorrespondencesStatus}
                     onAddComment={(corrId, label, body) =>
                       handleAddComment({
@@ -1044,6 +1092,24 @@ export const App: React.FC = () => {
         />
       )}
 
+      {activeTab === 'tests' && (
+        <TestsView
+          session={session}
+          railOpen={railOpen}
+          selectedItemId={selectedTestItemId}
+          onSelectItem={setSelectedTestItemId}
+          onOpenInRawDiff={(fp) => {
+            setSelection({ kind: 'file', path: fp });
+            handleRevealFile(fp);
+            setActiveTab('raw');
+          }}
+          onSelectDecision={(decId) => {
+            setDecisionsSelectedId(decId);
+            setActiveTab('decisions');
+          }}
+        />
+      )}
+
       {activeTab === 'uml' && (
         <UmlDiffView
           session={session}
@@ -1055,24 +1121,6 @@ export const App: React.FC = () => {
             setSelection({ kind: 'file', path: fp });
             handleSetFileCardCollapsed(fp, false);
           }}
-        />
-      )}
-
-      {activeTab === 'graph' && (
-        <RefactorGraphView
-          session={session}
-          reviewState={reviewState}
-          bufferLines={bufferLines}
-          defaultCardLayout={defaultCardLayout}
-          canOpenFile={capabilities.canOpenWorkspaceFile}
-          onSetCorrStatus={handleSetCorrStatus}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
-          onSelectDecisionInWorkspace={(decId) => {
-            setActiveTab('workspace');
-            setSelection({ kind: 'decision', id: decId });
-          }}
-          onOpenFile={handleOpenFile}
         />
       )}
 

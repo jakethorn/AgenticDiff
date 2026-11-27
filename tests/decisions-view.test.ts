@@ -132,7 +132,7 @@ describe('DecisionsView', () => {
     expect(commentsIdx).toBeLessThan(relatedFilesIdx);
     expect(html).toContain('include/packet_buffer.hpp');
     expect(html).toContain('src/packet_buffer.cpp');
-    expect(html).toContain('Open in Raw Diff');
+    expect(html).toContain('Open in Files');
     expect(html).not.toContain('diff-scroll');
     expect(html).not.toContain('diff-table');
   });

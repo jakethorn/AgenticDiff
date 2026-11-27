@@ -83,5 +83,62 @@
       "decisionId": "cpp-d3",
       "note": "Extracted pure header verification before socket transmission."
     }
-  ]
+  ],
+  "testReport": {
+    "summaryText": "Verified PacketBuffer decodeFrame rename, string_view push overload, split flush path, and TLS checksum guard with GoogleTest unit suites, CMake release build, and live protocol replay.",
+    "suites": [
+      {
+        "id": "cpp-suite-packet",
+        "name": "tests/packet_buffer_test.cpp",
+        "kind": "unit",
+        "filePath": "src/packet_buffer.cpp",
+        "command": "ctest --output-on-failure -R packet_buffer",
+        "durationMs": 42,
+        "decisionIds": ["cpp-d1", "cpp-d2", "cpp-d3"],
+        "cases": [
+          { "name": "DecodeFrameRejectsInvalidCrcWhenStrictEnabled", "status": "passed", "durationMs": 8, "isNew": true },
+          { "name": "PushStringViewRejectsEmptyPayloadWithoutCopy", "status": "passed", "durationMs": 6, "isNew": true },
+          { "name": "PushUint32OverloadPreservesNetworkByteOrder", "status": "passed", "durationMs": 5 },
+          { "name": "ValidateHeaderRunsWithoutLiveSocketFd", "status": "passed", "durationMs": 11, "isNew": true },
+          { "name": "TransmitFramesFlushesQueuedBuffersInOrder", "status": "passed", "durationMs": 12 }
+        ]
+      },
+      {
+        "id": "cpp-suite-crc",
+        "name": "tests/crc_util_test.c",
+        "kind": "unit",
+        "filePath": "src/crc_util.c",
+        "command": "ctest --output-on-failure -R crc_util",
+        "durationMs": 14,
+        "decisionIds": ["cpp-d1", "cpp-d4"],
+        "cases": [
+          { "name": "ComputesStandardCrc32OverJumbo8192ByteFrame", "status": "passed", "durationMs": 9, "isNew": true },
+          { "name": "ReturnsZeroForNullOrZeroLengthSpan", "status": "passed", "durationMs": 5 }
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "id": "cpp-check-cmake",
+        "name": "CMake C++20 Build (-DENABLE_TLS_CHECKSUM=ON)",
+        "kind": "build",
+        "command": "cmake --build build --target packet_buffer_tests",
+        "status": "passed",
+        "durationMs": 2340,
+        "summary": "Compiled cleanly with -Wall -Wextra -Werror under GCC 13."
+      }
+    ],
+    "manualChecks": [
+      {
+        "id": "cpp-manual-jumbo",
+        "title": "Replay 8 KB jumbo frame capture against local loopback receiver",
+        "kind": "manual",
+        "status": "passed",
+        "expected": "8192-byte frames decode cleanly and corrupted TLS footers emit diagnostic logs without aborting.",
+        "observed": "Replayed 1,000 jumbo frames at 0% packet loss; injected 3 bad TLS checksums and verified warning logs appeared with clean recovery.",
+        "decisionIds": ["cpp-d4"],
+        "filePaths": ["include/packet_buffer.hpp", "src/packet_buffer.cpp"]
+      }
+    ]
+  }
 }

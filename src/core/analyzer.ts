@@ -10,6 +10,7 @@ import type {
   ReviewState,
 } from './types.js';
 import { matchWorkspace } from './matcher.js';
+import { normalizeTestReport } from './test-report.js';
 import {
   normalizePath,
   parserRegistry,
@@ -211,6 +212,8 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
       ? 'No changes detected'
       : `${changedCount} semantic change${changedCount === 1 ? '' : 's'} across ${filePairs.length} file${filePairs.length === 1 ? '' : 's'}.`;
 
+  const testReport = normalizeTestReport(input?.testReport);
+
   return {
     sessionId,
     repoRoot,
@@ -226,5 +229,6 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
     coverageAudit: matched.coverageAudit,
     reviewState: existingReviewState ?? createEmptyReviewState(sessionId),
     umlGraph,
+    ...(testReport ? { testReport } : {}),
   };
 }
