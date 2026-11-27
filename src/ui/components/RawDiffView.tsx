@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Columns2, Copy, FileCode2, Rows3, Search } from 'lucide-react';
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Columns2,
+  FileCode2,
+  Rows3,
+  Search,
+} from 'lucide-react';
 import type { ApprovalStatus, FileSummary, RawFileDiff } from '../../core/types.js';
 import { filterFilesForTree } from '../../core/file-tree.js';
 import { collapseDiffLinesWithBuffer } from '../../core/merge-file-view.js';
@@ -20,7 +27,7 @@ interface RawDiffViewProps {
   onSetAllCollapsed: (folderKeys: string[], collapsed: boolean) => void;
   onRevealFile: (filePath: string) => void;
   bridge: DiffBridge;
-  onToast: (msg: string) => void;
+  onToast?: (msg: string) => void;
 }
 
 export const RawDiffView: React.FC<RawDiffViewProps> = ({
@@ -36,7 +43,6 @@ export const RawDiffView: React.FC<RawDiffViewProps> = ({
   onSetAllCollapsed,
   onRevealFile,
   bridge,
-  onToast,
 }) => {
   const [selectedPath, setSelectedPath] = useState<string>(
     initialFilePath ?? files[0]?.path ?? ''
@@ -101,21 +107,12 @@ export const RawDiffView: React.FC<RawDiffViewProps> = ({
     return collapseDiffLinesWithBuffer(rawDiff.lines, showFullFile ? -1 : bufferLines);
   }, [bufferLines, rawDiff, showFullFile]);
 
-  const handleCopyPatch = async () => {
-    if (!rawDiff?.unifiedPatch) return;
-    try {
-      await navigator.clipboard.writeText(rawDiff.unifiedPatch);
-      onToast(`Copied unified patch for ${rawDiff.path}`);
-    } catch {
-      onToast('Clipboard unavailable in this host frame');
-    }
-  };
-
   if (files.length === 0) {
     return (
-      <div className="empty-state">
+      <div className="empty-state" style={{ flex: 1 }}>
         <FileCode2 size={28} />
-        <div>No changed files in this diff session.</div>
+        <strong>No changes detected</strong>
+        <div>Working tree matches the selected baseline.</div>
       </div>
     );
   }
@@ -139,7 +136,7 @@ export const RawDiffView: React.FC<RawDiffViewProps> = ({
         </div>
 
         <FileTree
-          title="Changed Files"
+          title="Files"
           files={visibleFiles}
           totalFileCount={files.length}
           selectedPath={selectedPath || null}
@@ -172,26 +169,36 @@ export const RawDiffView: React.FC<RawDiffViewProps> = ({
                   <span className="delta-del">-{rawDiff.deletedLines}</span>
                 </>
               )}
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setShowFullFile((v) => !v)}
-              >
-                {showFullFile ? `Context (${bufferLines})` : 'Full File'}
-              </button>
               {!isSingleSided && (
                 <button
                   type="button"
                   className="icon-btn"
                   onClick={() => setLayout((l) => (l === 'split' ? 'unified' : 'split'))}
+                  title={layout === 'split' ? 'Switch to unified diff' : 'Switch to side-by-side diff'}
+                  aria-label={
+                    layout === 'split' ? 'Switch to unified diff' : 'Switch to side-by-side diff'
+                  }
                 >
                   {layout === 'split' ? <Rows3 size={13} /> : <Columns2 size={13} />}
-                  <span>{layout === 'split' ? 'Unified' : 'Split'}</span>
                 </button>
               )}
-              <button type="button" className="icon-btn" onClick={handleCopyPatch}>
-                <Copy size={13} />
-                <span>Copy Patch</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowFullFile((v) => !v)}
+                title={
+                  showFullFile
+                    ? `Collapse to context (${bufferLines} lines)`
+                    : 'Expand full file'
+                }
+                aria-label={
+                  showFullFile
+                    ? `Collapse to context (${bufferLines} lines)`
+                    : 'Expand full file'
+                }
+                aria-pressed={showFullFile}
+              >
+                {showFullFile ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
               </button>
             </div>
           </div>

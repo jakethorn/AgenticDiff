@@ -77,7 +77,11 @@ describe('File diff review UX', () => {
   });
 
   it('computes per-file review statuses and highlights approved/flagged entries in FileTree', () => {
-    const files = [makeFile('src/a.ts'), makeFile('src/b.ts'), makeFile('src/c.ts')];
+    const files = [
+      makeFile('src/a.ts'),
+      { ...makeFile('src/b.ts'), status: 'added' as const },
+      { ...makeFile('src/c.ts'), status: 'deleted' as const },
+    ];
     const corrs = [
       makeCorr('c1', 'src/a.ts'),
       makeCorr('c2', 'src/a.ts'),
@@ -115,6 +119,23 @@ describe('File diff review UX', () => {
 
     expect(html).toContain('review-approved');
     expect(html).toContain('review-flagged');
+
+    // Single colored file icon conveys status (no separate A/M/D badge pill in FileTree)
+    expect(html).not.toContain('file-tree-status');
+    expect(html).toContain('file-tree-icon file status-modified');
+    expect(html).toContain('lucide-file-text');
+    expect(html).toContain('file-tree-icon file status-added');
+    expect(html).toContain('lucide-file-plus');
+    expect(html).toContain('file-tree-icon file status-deleted');
+    expect(html).toContain('lucide-file-minus');
+
+    // Approved file gets a green tick and flagged file gets a red flag on the right (.file-tree-meta)
+    expect(html).toContain('status-icon approved');
+    expect(html).toContain('lucide-check');
+    expect(html).toContain('status-icon flagged');
+    expect(html).toContain('lucide-flag');
+    expect(html).not.toContain('status-dot approved');
+    expect(html).not.toContain('status-dot flagged');
   });
 
   it('renders file review comments directly below the header (above the diff table)', () => {
@@ -195,5 +216,43 @@ describe('File diff review UX', () => {
 
     expect(html).not.toContain('diff-scroll');
     expect(html).toContain('Keep this comment visible when collapsed');
+  });
+
+  it('does not render the Decisions chip subbar above file diffs', () => {
+    const corr = { ...makeCorr('c1', 'src/example.ts'), decisionIds: ['d1'] };
+    const html = renderToStaticMarkup(
+      React.createElement(FileDiffCard, {
+        filePath: 'src/example.ts',
+        fileStatus: 'modified',
+        correspondences: [corr],
+        entities: {},
+        fileContext: undefined,
+        decisions: [
+          {
+            id: 'd1',
+            title: 'Refactor example handler',
+            rationale: 'Simplify flow',
+            category: 'refactor',
+            correspondenceIds: ['c1'],
+            filePaths: ['src/example.ts'],
+            lineDelta: { added: 1, deleted: 0 },
+            warnings: [],
+          },
+        ],
+        hasAgentMetadata: true,
+        correspondenceStatus: {},
+        comments: [],
+        bufferLines: 5,
+        defaultLayout: 'unified',
+        onSetCorrespondencesStatus: vi.fn(),
+        onAddComment: vi.fn(),
+        onDeleteComment: vi.fn(),
+        onSelectDecision: vi.fn(),
+      })
+    );
+
+    expect(html).not.toContain('card-subbar');
+    expect(html).not.toContain('Decisions:');
+    expect(html).not.toContain('Refactor example handler');
   });
 });

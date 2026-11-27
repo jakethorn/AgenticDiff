@@ -208,7 +208,7 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
   const changedCount = matched.correspondences.filter((c) => c.kind !== 'unchanged').length;
   const defaultSummary =
     filePairs.length === 0
-      ? 'Working tree matches baseline — no changes detected.'
+      ? 'No changes detected'
       : `${changedCount} semantic change${changedCount === 1 ? '' : 's'} across ${filePairs.length} file${filePairs.length === 1 ? '' : 's'}.`;
 
   return {

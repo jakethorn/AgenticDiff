@@ -61,6 +61,14 @@ export function shouldIgnoreCanvasPanTarget(target: EventTarget | null): boolean
   return Boolean(element?.closest?.(UML_PAN_IGNORE_SELECTOR));
 }
 
+export function canStartCanvasPan(button: number, target: EventTarget | null): boolean {
+  // Middle mouse button ("mouse click 3", DOM button === 1) pans anywhere over the canvas,
+  // including over cards and edges. Left mouse button (button === 0) pans on empty canvas only.
+  if (button === 1) return true;
+  if (button === 0) return !shouldIgnoreCanvasPanTarget(target);
+  return false;
+}
+
 const EDGE_KINDS: readonly UmlEdgeKind[] = ['extends', 'implements', 'composition', 'dependency'];
 
 type MarkerVariantSuffix = '' | '-added' | '-deleted' | '-active';
@@ -290,6 +298,7 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
 
   const dragRef = useRef<{
     pointerId: number;
+    button: number;
     startX: number;
     startY: number;
     origPanX: number;
@@ -549,12 +558,15 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
   }, [zoomAtPoint, rawGraph.nodes.length, filteredGraph.nodes.length]);
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    if (shouldIgnoreCanvasPanTarget(e.target)) {
+    if (!canStartCanvasPan(e.button, e.target)) {
       return;
+    }
+    if (e.button === 1) {
+      e.preventDefault();
     }
     dragRef.current = {
       pointerId: e.pointerId,
+      button: e.button,
       startX: e.clientX,
       startY: e.clientY,
       origPanX: pan.x,
@@ -583,12 +595,13 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const wasMoved = drag.moved;
+    const wasPrimaryButton = drag.button === 0;
     dragRef.current = null;
     setIsPanning(false);
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    if (allowDeselect && !wasMoved) {
+    if (allowDeselect && wasPrimaryButton && !wasMoved) {
       setSelection(null);
       setSelectedEdgeId(null);
     }
@@ -633,9 +646,11 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
       <main className="uml-view">
         <div className="empty-state" style={{ flex: 1 }}>
           <Boxes size={28} />
-          <strong>No changed code classes or functions to diagram</strong>
+          <strong>No changes detected</strong>
           <div>
-            No changed code classes or functions to diagram — non-code files are omitted from UML Diff.
+            {session.files.length === 0
+              ? 'Working tree matches the selected baseline.'
+              : 'No changed code classes or functions to diagram — non-code files are omitted from UML Diff.'}
           </div>
         </div>
       </main>
@@ -815,6 +830,16 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
           <div
             ref={viewportRef}
             className={`uml-canvas-viewport ${isPanning ? 'is-panning' : ''}`}
+            onMouseDown={(e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+              }
+            }}
+            onAuxClick={(e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+              }
+            }}
             onPointerDown={handleViewportPointerDown}
             onPointerMove={handleViewportPointerMove}
             onPointerUp={(e) => finishPan(e, true)}

@@ -9,6 +9,7 @@ import {
   Flag,
   GitBranch,
   Layers,
+  ListChecks,
   Network,
   PanelLeft,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
   normalizeTreeQuery,
 } from '../core/file-tree.js';
 import { DiffBridge, type BridgeCapabilities } from './bridge.js';
+import { collectDecisionFiles, DecisionsView } from './components/DecisionsView.js';
 import { FileDiffCard } from './components/FileDiffCard.js';
 import { FileTree } from './components/FileTree.js';
 import { RawDiffView } from './components/RawDiffView.js';
@@ -41,7 +43,7 @@ import { SettingsDialog } from './components/SettingsDialog.js';
 import { UmlDiffView } from './components/UmlDiffView.js';
 import { formatExplainRequestForAgent, formatReviewForAgent } from './review-format.js';
 
-type ActiveTab = 'workspace' | 'uml' | 'graph' | 'raw';
+type ActiveTab = 'workspace' | 'decisions' | 'uml' | 'graph' | 'raw';
 type RailSelection =
   | { kind: 'all' }
   | { kind: 'decision'; id: string }
@@ -75,6 +77,7 @@ export const App: React.FC = () => {
     typeof window === 'undefined' ? true : window.innerWidth > 760
   );
   const [selection, setSelection] = useState<RailSelection>({ kind: 'all' });
+  const [decisionsSelectedId, setDecisionsSelectedId] = useState<string | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
   const [bufferLines, setBufferLines] = useState<number>(5);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -95,6 +98,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    setDecisionsSelectedId(undefined);
+  }, [session?.sessionId]);
 
   useEffect(() => {
     let mounted = true;
@@ -652,6 +659,18 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            className={`tab-btn ${activeTab === 'decisions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('decisions')}
+          >
+            <ListChecks size={14} />
+            <span>Decisions</span>
+            {session.decisions.length > 0 && (
+              <span className="tab-badge">{session.decisions.length}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
             className={`tab-btn ${activeTab === 'uml' ? 'active' : ''}`}
             onClick={() => setActiveTab('uml')}
           >
@@ -679,10 +698,6 @@ export const App: React.FC = () => {
             <FileCode2 size={14} />
             <span>Raw Diff</span>
           </button>
-        </div>
-
-        <div className="summary-strip" title={session.summary}>
-          {session.summary}
         </div>
       </nav>
 
@@ -755,35 +770,49 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {session.decisions.length > 0 && (
-              <div className="rail-section">
-                <div className="rail-section-title">
-                  <span>Agent Decisions ({session.decisions.length})</span>
-                </div>
-                {session.decisions.map((d) => {
-                  const st = reviewState.decisionStatus[d.id] ?? 'pending';
-                  const isSel = selection.kind === 'decision' && selection.id === d.id;
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className={`rail-item ${isSel ? 'selected' : ''}`}
-                      onClick={() => setSelection({ kind: 'decision', id: d.id })}
-                    >
-                      <div className="rail-item-top">
-                        <span className="rail-item-title">{d.title}</span>
-                        <span className={`status-dot ${st}`} title={`Status: ${st}`} />
-                      </div>
-                      <div className="rail-item-meta">
-                        <span>{d.category}</span>
-                        <span className="delta-add">+{d.lineDelta.added}</span>
-                        <span className="delta-del">-{d.lineDelta.deleted}</span>
-                      </div>
-                    </button>
-                  );
-                })}
+            <div className="rail-section">
+              <div className="rail-section-title">
+                <span>Decisions ({session.decisions.length})</span>
               </div>
-            )}
+              {session.decisions.map((d) => {
+                const st = reviewState.decisionStatus[d.id] ?? 'pending';
+                const isSel = selection.kind === 'decision' && selection.id === d.id;
+                const fileCount = collectDecisionFiles(d, session).length;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`rail-item ${isSel ? 'selected' : ''}`}
+                    onClick={() => {
+                      setSelection({ kind: 'decision', id: d.id });
+                      setDecisionsSelectedId(d.id);
+                    }}
+                  >
+                    <div className="rail-item-top">
+                      <span className="rail-item-title">{d.title}</span>
+                      {st === 'approved' ? (
+                        <span className="status-icon approved" title="Status: approved" aria-label="Approved">
+                          <Check size={13} />
+                        </span>
+                      ) : st === 'flagged' ? (
+                        <span className="status-icon flagged" title="Status: flagged" aria-label="Flagged">
+                          <Flag size={12} />
+                        </span>
+                      ) : (
+                        <span className="status-dot pending" title="Status: pending" />
+                      )}
+                    </div>
+                    <div className="rail-item-meta">
+                      <span>{d.category}</span>
+                      <span>·</span>
+                      <span>
+                        {fileCount} {fileCount === 1 ? 'file' : 'files'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
             <FileTree
               title="Files"
@@ -938,9 +967,13 @@ export const App: React.FC = () => {
 
             {/* One Merged FileDiffCard per File */}
             {groupedByFile.length === 0 ? (
-              <div className="empty-state">
-                <CheckCircle2 size={28} style={{ color: 'var(--success)' }} />
-                <strong>No matching changes</strong>
+              <div className="empty-state" style={{ flex: 1 }}>
+                <Layers size={28} />
+                <strong>
+                  {changedCorrespondences.length === 0
+                    ? 'No changes detected'
+                    : 'No matching changes'}
+                </strong>
                 <div>
                   {changedCorrespondences.length === 0
                     ? 'Working tree matches the selected baseline.'
@@ -993,6 +1026,24 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'decisions' && (
+        <DecisionsView
+          session={session}
+          reviewState={reviewState}
+          railOpen={railOpen}
+          selectedDecisionId={decisionsSelectedId}
+          onSelectDecision={setDecisionsSelectedId}
+          onSetDecisionStatus={handleSetDecisionStatus}
+          onAddComment={handleAddComment}
+          onDeleteComment={handleDeleteComment}
+          onOpenInRawDiff={(fp) => {
+            setSelection({ kind: 'file', path: fp });
+            handleRevealFile(fp);
+            setActiveTab('raw');
+          }}
+        />
+      )}
+
       {activeTab === 'uml' && (
         <UmlDiffView
           session={session}
@@ -1039,7 +1090,6 @@ export const App: React.FC = () => {
           onSetAllCollapsed={handleSetAllCollapsed}
           onRevealFile={handleRevealFile}
           bridge={bridge}
-          onToast={showToast}
         />
       )}
 

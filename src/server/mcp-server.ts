@@ -39,7 +39,11 @@ const SymbolRefSchema = z.object({
 const DecisionInputSchema = z.object({
   id: z.string().optional().describe('Optional stable decision ID (e.g. "d1")'),
   title: z.string().describe('Short imperative title of this logical change decision'),
-  rationale: z.string().describe('Why this change was made and what problem it solves'),
+  rationale: z
+    .string()
+    .describe(
+      'Detailed explanation of why this change was made, what problem it solves, and key trade-offs (supports multi-paragraph text)'
+    ),
   category: z
     .enum([
       'feature',

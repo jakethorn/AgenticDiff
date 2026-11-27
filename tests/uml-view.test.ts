@@ -5,6 +5,7 @@ import { analyzeFilePairs } from '../src/core/analyzer.js';
 import type { ApprovalStatus, Correspondence, DiffSession, ReviewState } from '../src/core/types.js';
 import { loadDemoScenario } from '../src/server/demo-loader.js';
 import {
+  canStartCanvasPan,
   computeNodeReviewStatus,
   MIN_ZOOM,
   resolveScopedCorrespondenceIds,
@@ -78,6 +79,7 @@ describe('UmlDiffView SSR rendering', () => {
       })
     );
 
+    expect(html).toContain('<strong>No changes detected</strong>');
     expect(html).toContain('No changed code classes or functions to diagram');
 
     const undefinedGraphSession = makeEmptySession(undefined);
@@ -91,6 +93,7 @@ describe('UmlDiffView SSR rendering', () => {
       })
     );
 
+    expect(undefinedHtml).toContain('<strong>No changes detected</strong>');
     expect(undefinedHtml).toContain('No changed code classes or functions to diagram');
   });
 
@@ -571,5 +574,42 @@ export class ModernProcessor implements BaseItem {
     );
     expect(filteredEmptyMemberHtml).toContain('has no diff hunks for the current filter');
     expect(filteredEmptyMemberHtml).not.toContain('is unchanged in this diff');
+  });
+
+  it('allows middle-mouse (button 1) panning anywhere over canvas, including cards and edges, while restricting left-click panning to empty canvas', () => {
+    const makeEl = (tag: string, classes: string[]) => ({
+      tag,
+      classes,
+      closest(selector: string) {
+        const parts = selector.split(',').map((s) => s.trim()).filter(Boolean);
+        return parts.some((p) =>
+          p.startsWith('.') ? classes.includes(p.slice(1)) : tag === p
+        )
+          ? this
+          : null;
+      },
+    });
+
+    const viewport = makeEl('div', ['uml-canvas-viewport']) as unknown as EventTarget;
+    const card = makeEl('article', ['uml-card']) as unknown as EventTarget;
+    const button = makeEl('button', ['uml-member-row']) as unknown as EventTarget;
+    const edge = makeEl('g', ['uml-edge']) as unknown as EventTarget;
+
+    // Middle mouse button ("mouse click 3", DOM button === 1) pans everywhere
+    expect(canStartCanvasPan(1, viewport)).toBe(true);
+    expect(canStartCanvasPan(1, card)).toBe(true);
+    expect(canStartCanvasPan(1, button)).toBe(true);
+    expect(canStartCanvasPan(1, edge)).toBe(true);
+    expect(canStartCanvasPan(1, null)).toBe(true);
+
+    // Left mouse button (DOM button === 0) pans only on empty canvas background
+    expect(canStartCanvasPan(0, viewport)).toBe(true);
+    expect(canStartCanvasPan(0, card)).toBe(false);
+    expect(canStartCanvasPan(0, button)).toBe(false);
+    expect(canStartCanvasPan(0, edge)).toBe(false);
+
+    // Right mouse button (DOM button === 2) never starts pan
+    expect(canStartCanvasPan(2, viewport)).toBe(false);
+    expect(canStartCanvasPan(2, card)).toBe(false);
   });
 });

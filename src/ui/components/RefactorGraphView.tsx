@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  GitBranch,
   Link2,
+  Network,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -296,8 +296,8 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
   if (changedCorrs.length === 0) {
     return (
       <div className="empty-state" style={{ flex: 1 }}>
-        <GitBranch size={28} />
-        <strong>No symbol changes to graph</strong>
+        <Network size={28} />
+        <strong>No changes detected</strong>
         <div>Working tree matches the selected baseline.</div>
       </div>
     );

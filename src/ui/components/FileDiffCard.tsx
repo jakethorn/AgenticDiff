@@ -28,7 +28,7 @@ interface FileDiffCardProps {
   correspondences: Correspondence[];
   entities: Record<string, CodeEntity>;
   fileContext: FileContextData | undefined;
-  decisions: AgentDecision[];
+  decisions?: AgentDecision[];
   hasAgentMetadata: boolean;
   correspondenceStatus: Record<string, ApprovalStatus>;
   comments: ReviewComment[];
@@ -40,7 +40,7 @@ interface FileDiffCardProps {
   onSetCorrespondencesStatus: (corrIds: string[], status: ApprovalStatus) => void;
   onAddComment: (corrId: string, label: string, body: string) => void;
   onDeleteComment: (commentId: string) => void;
-  onSelectDecision: (decisionId: string) => void;
+  onSelectDecision?: (decisionId: string) => void;
 }
 
 export const FileDiffCard: React.FC<FileDiffCardProps> = ({
@@ -49,7 +49,6 @@ export const FileDiffCard: React.FC<FileDiffCardProps> = ({
   correspondences,
   entities,
   fileContext,
-  decisions,
   hasAgentMetadata,
   correspondenceStatus,
   comments,
@@ -61,7 +60,6 @@ export const FileDiffCard: React.FC<FileDiffCardProps> = ({
   onSetCorrespondencesStatus,
   onAddComment,
   onDeleteComment,
-  onSelectDecision,
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const collapsed = controlledCollapsed ?? localCollapsed;
@@ -103,14 +101,6 @@ export const FileDiffCard: React.FC<FileDiffCardProps> = ({
     () => correspondences.reduce((s, c) => s + c.lineDelta.deleted, 0),
     [correspondences]
   );
-
-  const fileDecisions = useMemo(() => {
-    const idSet = new Set<string>();
-    for (const c of correspondences) {
-      for (const dId of c.decisionIds) idSet.add(dId);
-    }
-    return decisions.filter((d) => idSet.has(d.id));
-  }, [correspondences, decisions]);
 
   const unexplainedCount = useMemo(() => {
     if (!hasAgentMetadata) return 0;
@@ -233,27 +223,6 @@ export const FileDiffCard: React.FC<FileDiffCardProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Decisions made for this file listed right above the code */}
-      {fileDecisions.length > 0 && (
-        <div className="card-subbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--text-tertiary)', fontWeight: 600 }}>Decisions:</span>
-            {fileDecisions.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                className="chip"
-                style={{ padding: '2px 8px', fontSize: 11 }}
-                title={d.rationale}
-                onClick={() => onSelectDecision(d.id)}
-              >
-                {d.title}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {(comments.length > 0 || showCommentBox) && (
         <div className="comment-section">

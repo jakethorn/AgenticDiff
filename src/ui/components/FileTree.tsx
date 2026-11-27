@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  FileMinus,
+  FilePlus,
+  FileSymlink,
   FileText,
+  Flag,
   Folder,
   FolderOpen,
 } from 'lucide-react';
@@ -31,17 +36,17 @@ export interface FileTreeProps {
   onSetAllCollapsed: (folderKeys: string[], collapsed: boolean) => void;
 }
 
-function statusLetter(status: FileSummary['status']): string {
+function renderFileStatusIcon(status: FileSummary['status']): React.ReactNode {
   switch (status) {
     case 'added':
-      return 'A';
+      return <FilePlus size={14} />;
     case 'deleted':
-      return 'D';
+      return <FileMinus size={14} />;
     case 'renamed':
-      return 'R';
+      return <FileSymlink size={14} />;
     case 'modified':
     default:
-      return 'M';
+      return <FileText size={14} />;
   }
 }
 
@@ -192,17 +197,27 @@ export const FileTree: React.FC<FileTreeProps> = ({
           onClick={() => onSelectFile(node.file.path)}
           title={formatFileTooltip(node.file, hasAgentMetadata, reviewStatus)}
         >
-          <span className="file-tree-icon file" aria-hidden="true">
-            <FileText size={13} />
+          <span
+            className={`file-tree-icon file status-${node.file.status}`}
+            aria-hidden="true"
+          >
+            {renderFileStatusIcon(node.file.status)}
           </span>
           <span className="file-tree-label">{node.name}</span>
           <span className="file-tree-meta">
             {hasAgentMetadata && node.file.unexplainedCount > 0 && (
               <AlertTriangle size={11} className="file-tree-warn" />
             )}
-            <span className={`file-tree-status status-${node.file.status}`}>
-              {statusLetter(node.file.status)}
-            </span>
+            {reviewStatus === 'approved' && (
+              <span className="status-icon approved" title="Status: approved" aria-label="Approved">
+                <Check size={13} />
+              </span>
+            )}
+            {reviewStatus === 'flagged' && (
+              <span className="status-icon flagged" title="Status: flagged" aria-label="Flagged">
+                <Flag size={12} />
+              </span>
+            )}
           </span>
         </button>
       );
