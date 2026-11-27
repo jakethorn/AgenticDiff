@@ -1,22 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Boxes,
   Check,
   CheckCircle2,
   Code2,
-  Columns2,
   FileCode2,
   Flag,
   GitBranch,
   Layers,
-  ListChecks,
-  Moon,
   Network,
   PanelLeft,
   RefreshCw,
   Search,
+  Settings,
   Sparkles,
-  Sun,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -26,22 +24,29 @@ import type {
   ReviewComment,
   ReviewState,
 } from '../core/types.js';
+import {
+  buildFileTree,
+  computeFileReviewStatuses,
+  filterFilesForTree,
+  getAncestorFolderKeys,
+  normalizeTreeQuery,
+} from '../core/file-tree.js';
 import { DiffBridge, type BridgeCapabilities } from './bridge.js';
+import { FileDiffCard } from './components/FileDiffCard.js';
+import { FileTree } from './components/FileTree.js';
 import { RawDiffView } from './components/RawDiffView.js';
 import { RefactorGraphView } from './components/RefactorGraphView.js';
 import { ReviewFooter } from './components/ReviewFooter.js';
-import { SemanticFileView } from './components/SemanticFileView.js';
-import { SymbolCard } from './components/SymbolCard.js';
-import { WalkthroughView } from './components/WalkthroughView.js';
+import { SettingsDialog } from './components/SettingsDialog.js';
+import { UmlDiffView } from './components/UmlDiffView.js';
 import { formatExplainRequestForAgent, formatReviewForAgent } from './review-format.js';
 
-type ActiveTab = 'workspace' | 'walkthrough' | 'semantic-file' | 'graph' | 'raw';
+type ActiveTab = 'workspace' | 'uml' | 'graph' | 'raw';
 type RailSelection =
   | { kind: 'all' }
   | { kind: 'decision'; id: string }
   | { kind: 'unexplained' }
   | { kind: 'file'; path: string };
-type KindFilter = 'all' | 'relocated' | 'split_merge' | 'flagged';
 
 function baselineValue(session: DiffSession): string {
   if (session.baseline.kind === 'git') return `git:${session.baseline.ref}`;
@@ -71,9 +76,11 @@ export const App: React.FC = () => {
   );
   const [selection, setSelection] = useState<RailSelection>({ kind: 'all' });
   const [searchQuery, setSearchQuery] = useState('');
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [showUnchanged, setShowUnchanged] = useState(false);
+  const [bufferLines, setBufferLines] = useState<number>(5);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [decisionCommentDraft, setDecisionCommentDraft] = useState('');
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [collapsedFileCards, setCollapsedFileCards] = useState<Set<string>>(() => new Set());
 
   const defaultCardLayout: 'split' | 'unified' =
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'split' : 'unified';
@@ -157,6 +164,17 @@ export const App: React.FC = () => {
         ...prev,
         correspondenceStatus: { ...prev.correspondenceStatus, [corrId]: status },
       }));
+    },
+    [persistReview]
+  );
+
+  const handleSetCorrespondencesStatus = useCallback(
+    (corrIds: string[], status: ApprovalStatus) => {
+      void persistReview((prev) => {
+        const nextMap = { ...prev.correspondenceStatus };
+        for (const id of corrIds) nextMap[id] = status;
+        return { ...prev, correspondenceStatus: nextMap };
+      });
     },
     [persistReview]
   );
@@ -268,25 +286,144 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleJumpToCorrespondence = (corrId: string) => {
-    setSelection({ kind: 'all' });
-    setKindFilter('all');
-    setSearchQuery('');
-    window.setTimeout(() => {
-      const el = document.getElementById(`card-${corrId}`);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 60);
-  };
+  useEffect(() => {
+    setCollapsedFolders(new Set());
+    setCollapsedFileCards(new Set());
+  }, [session?.sessionId]);
+
+  const fullFileTree = useMemo(
+    () => (session ? buildFileTree(session.files) : []),
+    [session]
+  );
+
+  const fileStatusByPath = useMemo(() => {
+    const map = new Map<string, DiffSession['files'][number]['status']>();
+    if (!session) return map;
+    for (const f of session.files) {
+      map.set(f.path, f.status);
+    }
+    return map;
+  }, [session]);
+
+  const fileReviewStatuses = useMemo(() => {
+    if (!session || !reviewState) return {};
+    return computeFileReviewStatuses(
+      session.files,
+      session.correspondences,
+      reviewState.correspondenceStatus
+    );
+  }, [reviewState, session]);
+
+  const totalLineDelta = useMemo(() => {
+    if (!session) return { added: 0, deleted: 0 };
+    let added = 0;
+    let deleted = 0;
+    for (const f of session.files) {
+      added += f.addedLines;
+      deleted += f.deletedLines;
+    }
+    return { added, deleted };
+  }, [session]);
+
+  const oldPathByNewPath = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!session) return map;
+    for (const f of session.files) {
+      if (f.oldPath) map.set(f.path, f.oldPath);
+    }
+    return map;
+  }, [session]);
+
+  const handleSetFileCardCollapsed = useCallback((filePath: string, nextCollapsed: boolean) => {
+    setCollapsedFileCards((prev) => {
+      if (nextCollapsed === prev.has(filePath)) return prev;
+      const next = new Set(prev);
+      if (nextCollapsed) {
+        next.add(filePath);
+      } else {
+        next.delete(filePath);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleFolder = useCallback((folderKey: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderKey)) {
+        next.delete(folderKey);
+      } else {
+        next.add(folderKey);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSetAllCollapsed = useCallback((folderKeys: string[], collapsed: boolean) => {
+    setCollapsedFolders(collapsed ? new Set(folderKeys) : new Set());
+  }, []);
+
+  const handleRevealFile = useCallback(
+    (filePath: string) => {
+      const ancestors = getAncestorFolderKeys(fullFileTree, filePath);
+      if (ancestors.length === 0) return;
+      setCollapsedFolders((prev) => {
+        if (!ancestors.some((key) => prev.has(key))) return prev;
+        const next = new Set(prev);
+        for (const key of ancestors) next.delete(key);
+        return next;
+      });
+    },
+    [fullFileTree]
+  );
+
+  useEffect(() => {
+    if (selection.kind === 'file') {
+      handleRevealFile(selection.path);
+    }
+  }, [handleRevealFile, selection]);
 
   const changedCorrespondences = useMemo(() => {
     if (!session) return [];
     return session.correspondences.filter((c) => c.kind !== 'unchanged');
   }, [session]);
 
-  const unchangedCorrespondences = useMemo(() => {
+  const matchesCorrespondenceQuery = useCallback(
+    (c: Correspondence, q: string): boolean => {
+      const normQ = normalizeTreeQuery(q);
+      if (c.title.toLowerCase().includes(q)) return true;
+      if (c.primaryFilePath.toLowerCase().includes(normQ)) return true;
+      if (
+        c.filePaths.some(
+          (fp) =>
+            fp.toLowerCase().includes(normQ) ||
+            (oldPathByNewPath.get(fp)?.toLowerCase().includes(normQ) ?? false)
+        )
+      ) {
+        return true;
+      }
+      if (c.agentNote?.toLowerCase().includes(q)) return true;
+      return c.intraDiff.lines.some(
+        (l) =>
+          l.oldText?.toLowerCase().includes(q) || l.newText?.toLowerCase().includes(q)
+      );
+    },
+    [oldPathByNewPath]
+  );
+
+  const workspaceVisibleFiles = useMemo(() => {
     if (!session) return [];
-    return session.correspondences.filter((c) => c.kind === 'unchanged');
-  }, [session]);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return session.files;
+    const matchedCorrPaths = new Set<string>();
+    for (const c of changedCorrespondences) {
+      if (matchesCorrespondenceQuery(c, q)) {
+        matchedCorrPaths.add(c.primaryFilePath);
+        for (const fp of c.filePaths) matchedCorrPaths.add(fp);
+      }
+    }
+    return filterFilesForTree(session.files, searchQuery, matchedCorrPaths);
+  }, [changedCorrespondences, matchesCorrespondenceQuery, searchQuery, session]);
 
   const filteredCorrespondences = useMemo(() => {
     if (!session) return [];
@@ -301,31 +438,45 @@ export const App: React.FC = () => {
       list = list.filter((c) => c.filePaths.includes(selection.path));
     }
 
-    if (kindFilter === 'relocated') {
-      list = list.filter(
-        (c) => c.kind === 'renamed' || c.kind === 'moved' || c.kind === 'renamed_and_moved'
-      );
-    } else if (kindFilter === 'split_merge') {
-      list = list.filter((c) => c.kind === 'split' || c.kind === 'merged');
-    } else if (kindFilter === 'flagged' && reviewState) {
-      list = list.filter((c) => reviewState.correspondenceStatus[c.id] === 'flagged');
-    }
-
     const q = searchQuery.trim().toLowerCase();
     if (q) {
-      list = list.filter((c) => {
-        if (c.title.toLowerCase().includes(q)) return true;
-        if (c.primaryFilePath.toLowerCase().includes(q)) return true;
-        if (c.agentNote?.toLowerCase().includes(q)) return true;
-        return c.intraDiff.lines.some(
-          (l) =>
-            l.oldText?.toLowerCase().includes(q) || l.newText?.toLowerCase().includes(q)
-        );
-      });
+      list = list.filter((c) => matchesCorrespondenceQuery(c, q));
     }
 
     return list;
-  }, [changedCorrespondences, kindFilter, reviewState, searchQuery, selection, session]);
+  }, [
+    changedCorrespondences,
+    matchesCorrespondenceQuery,
+    searchQuery,
+    selection,
+    session,
+  ]);
+
+  // Group filtered correspondences into ONE merged view per file
+  const groupedByFile = useMemo(() => {
+    if (!session) return [];
+    const byFile = new Map<string, Correspondence[]>();
+    for (const corr of filteredCorrespondences) {
+      const fp = corr.primaryFilePath;
+      const arr = byFile.get(fp) ?? [];
+      arr.push(corr);
+      byFile.set(fp, arr);
+    }
+
+    // Preserve session.files ordering
+    const result: Array<{ filePath: string; correspondences: Correspondence[] }> = [];
+    for (const f of session.files) {
+      const corrs = byFile.get(f.path);
+      if (corrs && corrs.length > 0) {
+        result.push({ filePath: f.path, correspondences: corrs });
+        byFile.delete(f.path);
+      }
+    }
+    for (const [fp, corrs] of byFile.entries()) {
+      result.push({ filePath: fp, correspondences: corrs });
+    }
+    return result;
+  }, [filteredCorrespondences, session]);
 
   const selectedDecision = useMemo(() => {
     if (!session || selection.kind !== 'decision') return null;
@@ -475,16 +626,15 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {capabilities.mode === 'standalone' && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              title="Toggle light/dark theme"
-            >
-              {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-            </button>
-          )}
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings"
+            aria-label="Open settings"
+          >
+            <Settings size={14} />
+          </button>
         </div>
       </header>
 
@@ -502,20 +652,14 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className={`tab-btn ${activeTab === 'walkthrough' ? 'active' : ''}`}
-            onClick={() => setActiveTab('walkthrough')}
+            className={`tab-btn ${activeTab === 'uml' ? 'active' : ''}`}
+            onClick={() => setActiveTab('uml')}
           >
-            <ListChecks size={14} />
-            <span>Walkthrough</span>
-          </button>
-
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === 'semantic-file' ? 'active' : ''}`}
-            onClick={() => setActiveTab('semantic-file')}
-          >
-            <Columns2 size={14} />
-            <span>Semantic File</span>
+            <Boxes size={14} />
+            <span>UML Diff</span>
+            {session.umlGraph && session.umlGraph.nodes.length > 0 && (
+              <span className="tab-badge">{session.umlGraph.nodes.length}</span>
+            )}
           </button>
 
           <button
@@ -563,13 +707,21 @@ export const App: React.FC = () => {
                 onClick={() => setSelection({ kind: 'all' })}
               >
                 <div className="rail-item-top">
-                  <span className="rail-item-title">All Semantic Changes</span>
-                  <span className="badge badge-neutral">{changedCorrespondences.length}</span>
+                  <span className="rail-item-title">All Changes</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                    <span className="delta-add">+{totalLineDelta.added}</span>
+                    <span className="delta-del">-{totalLineDelta.deleted}</span>
+                  </span>
                 </div>
                 <div className="rail-item-meta">
-                  <span>{session.files.length} files</span>
+                  <span>
+                    {session.decisions.length}{' '}
+                    {session.decisions.length === 1 ? 'decision' : 'decisions'}
+                  </span>
                   <span>·</span>
-                  <span>{session.decisions.length} decisions</span>
+                  <span>
+                    {session.files.length} {session.files.length === 1 ? 'file' : 'files'}
+                  </span>
                 </div>
               </button>
             </div>
@@ -624,8 +776,6 @@ export const App: React.FC = () => {
                       </div>
                       <div className="rail-item-meta">
                         <span>{d.category}</span>
-                        <span>·</span>
-                        <span>{d.correspondenceIds.length} sym</span>
                         <span className="delta-add">+{d.lineDelta.added}</span>
                         <span className="delta-del">-{d.lineDelta.deleted}</span>
                       </div>
@@ -635,44 +785,26 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            <div className="rail-section">
-              <div className="rail-section-title">
-                <span>Files ({session.files.length})</span>
-              </div>
-              {session.files.map((f) => {
-                const isSel = selection.kind === 'file' && selection.path === f.path;
-                return (
-                  <button
-                    key={f.path}
-                    type="button"
-                    className={`rail-item ${isSel ? 'selected' : ''}`}
-                    onClick={() => setSelection({ kind: 'file', path: f.path })}
-                  >
-                    <div className="rail-item-top">
-                      <span
-                        className="rail-item-title"
-                        style={{ fontFamily: 'var(--font-mono-stack)', fontSize: 11.5 }}
-                        title={f.path}
-                      >
-                        {f.path}
-                      </span>
-                      {audit.hasAgentMetadata && f.unexplainedCount > 0 && (
-                        <AlertTriangle size={12} style={{ color: 'var(--warning)', flexShrink: 0 }} />
-                      )}
-                    </div>
-                    <div className="rail-item-meta">
-                      <span>{f.parserMode === 'tree-sitter' ? 'AST' : 'Lines'}</span>
-                      <span className="delta-add">+{f.addedLines}</span>
-                      <span className="delta-del">-{f.deletedLines}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <FileTree
+              title="Files"
+              files={workspaceVisibleFiles}
+              totalFileCount={session.files.length}
+              selectedPath={selection.kind === 'file' ? selection.path : null}
+              collapsedFolders={collapsedFolders}
+              isFiltering={searchQuery.trim().length > 0}
+              filterKey={searchQuery.trim().toLowerCase()}
+              hasAgentMetadata={audit.hasAgentMetadata}
+              fileReviewStatuses={fileReviewStatuses}
+              onSelectFile={(path) => {
+                setSelection({ kind: 'file', path });
+                handleSetFileCardCollapsed(path, false);
+              }}
+              onToggleFolder={handleToggleFolder}
+              onSetAllCollapsed={handleSetAllCollapsed}
+            />
           </aside>
 
           <main className="canvas">
-            {/* Hint validation warnings */}
             {audit.hintWarnings.length > 0 && (
               <div className="warning-list">
                 <strong>Agent Hint Validation Warnings:</strong>
@@ -682,12 +814,11 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Selected Decision Banner */}
             {selectedDecision && (
               <section className="decision-banner">
                 <div className="decision-banner-head">
                   <div className="decision-title-row">
-                    <span className="badge badge-modified">{selectedDecision.category}</span>
+                    <span className="badge badge-neutral">{selectedDecision.category}</span>
                     <h2 className="decision-title">{selectedDecision.title}</h2>
                     <span className="delta-add">+{selectedDecision.lineDelta.added}</span>
                     <span className="delta-del">-{selectedDecision.lineDelta.deleted}</span>
@@ -744,7 +875,6 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* Decision-level comments */}
                 {reviewState.comments
                   .filter(
                     (c) => c.targetType === 'decision' && c.targetId === selectedDecision.id
@@ -792,7 +922,6 @@ export const App: React.FC = () => {
               </section>
             )}
 
-            {/* Unexplained Banner */}
             {selection.kind === 'unexplained' && (
               <section className="decision-banner unexplained">
                 <div className="decision-title-row">
@@ -800,181 +929,81 @@ export const App: React.FC = () => {
                   <h2 className="decision-title">Unexplained Changes</h2>
                 </div>
                 <p className="decision-rationale" style={{ color: 'var(--text-primary)' }}>
-                  These symbols were modified in the actual file diff ({audit.unexplainedChangedLines}{' '}
-                  changed lines) but were not referenced by any agent decision. Inspect them carefully
-                  or flag them to ask the agent why they changed.
+                  These changes ({audit.unexplainedChangedLines} changed lines) were not referenced
+                  by any agent decision. Inspect them carefully or flag them to ask the agent why
+                  they changed.
                 </p>
               </section>
             )}
 
-            {/* Quick filter chips */}
-            <div className="filter-bar">
-              <div className="filter-chips">
-                <button
-                  type="button"
-                  className={`chip ${kindFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => setKindFilter('all')}
-                >
-                  All ({filteredCorrespondences.length})
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${kindFilter === 'relocated' ? 'active' : ''}`}
-                  onClick={() =>
-                    setKindFilter((k) => (k === 'relocated' ? 'all' : 'relocated'))
-                  }
-                >
-                  Renamed / Moved
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${kindFilter === 'split_merge' ? 'active' : ''}`}
-                  onClick={() =>
-                    setKindFilter((k) => (k === 'split_merge' ? 'all' : 'split_merge'))
-                  }
-                >
-                  Split / Merged
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${kindFilter === 'flagged' ? 'active' : ''}`}
-                  onClick={() => setKindFilter((k) => (k === 'flagged' ? 'all' : 'flagged'))}
-                >
-                  Flagged
-                </button>
-              </div>
-
-              {unchangedCorrespondences.length > 0 && (
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => setShowUnchanged((v) => !v)}
-                >
-                  {showUnchanged ? 'Hide' : 'Show'} {unchangedCorrespondences.length} unchanged
-                  symbol{unchangedCorrespondences.length === 1 ? '' : 's'}
-                </button>
-              )}
-            </div>
-
-            {/* Cards */}
-            {filteredCorrespondences.length === 0 ? (
+            {/* One Merged FileDiffCard per File */}
+            {groupedByFile.length === 0 ? (
               <div className="empty-state">
                 <CheckCircle2 size={28} style={{ color: 'var(--success)' }} />
-                <strong>No matching semantic changes</strong>
+                <strong>No matching changes</strong>
                 <div>
                   {changedCorrespondences.length === 0
                     ? 'Working tree matches the selected baseline.'
-                    : 'Try clearing the active search or filter chips.'}
+                    : 'Try clearing the active search.'}
                 </div>
               </div>
             ) : (
-              filteredCorrespondences.map((corr) => {
-                const firstEntity =
-                  session.entities[corr.newEntityIds[0] ?? corr.oldEntityIds[0] ?? ''];
-                const lineRange = firstEntity
-                  ? `L${firstEntity.startLine}-L${firstEntity.endLine}`
-                  : undefined;
+              groupedByFile.map(({ filePath, correspondences }) => {
+                const corrIdSet = new Set(correspondences.map((c) => c.id));
+                const fileComments = reviewState.comments.filter(
+                  (c) =>
+                    c.targetType === 'correspondence' &&
+                    (corrIdSet.has(c.targetId) || c.filePath === filePath)
+                );
+
                 return (
-                  <SymbolCard
-                    key={corr.id}
-                    correspondence={corr}
+                  <FileDiffCard
+                    key={filePath}
+                    filePath={filePath}
+                    fileStatus={fileStatusByPath.get(filePath)}
+                    correspondences={correspondences}
                     entities={session.entities}
+                    fileContext={session.fileContexts?.[filePath]}
                     decisions={session.decisions}
                     hasAgentMetadata={audit.hasAgentMetadata}
-                    status={reviewState.correspondenceStatus[corr.id] ?? 'pending'}
-                    comments={reviewState.comments.filter(
-                      (c) => c.targetType === 'correspondence' && c.targetId === corr.id
-                    )}
+                    correspondenceStatus={reviewState.correspondenceStatus}
+                    comments={fileComments}
+                    bufferLines={bufferLines}
                     defaultLayout={defaultCardLayout}
-                    canOpenFile={capabilities.canOpenWorkspaceFile}
-                    onSetStatus={(st) => handleSetCorrStatus(corr.id, st)}
-                    onAddComment={(body) =>
+                    collapsed={collapsedFileCards.has(filePath)}
+                    autoCollapseOnReview={groupedByFile.length > 1}
+                    onToggleCollapsed={(next) => handleSetFileCardCollapsed(filePath, next)}
+                    onSetCorrespondencesStatus={handleSetCorrespondencesStatus}
+                    onAddComment={(corrId, label, body) =>
                       handleAddComment({
                         targetType: 'correspondence',
-                        targetId: corr.id,
-                        targetLabel: corr.title,
-                        filePath: corr.primaryFilePath,
-                        lineRange,
+                        targetId: corrId,
+                        targetLabel: label,
+                        filePath,
                         body,
                       })
                     }
                     onDeleteComment={handleDeleteComment}
                     onSelectDecision={(decId) => setSelection({ kind: 'decision', id: decId })}
-                    onJumpToCorrespondence={handleJumpToCorrespondence}
-                    onOpenFile={handleOpenFile}
                   />
                 );
               })
-            )}
-
-            {/* Optional unchanged symbols */}
-            {showUnchanged && unchangedCorrespondences.length > 0 && (
-              <>
-                <div className="rail-section-title" style={{ marginTop: 8 }}>
-                  <span>Unchanged Symbols ({unchangedCorrespondences.length})</span>
-                </div>
-                {unchangedCorrespondences.map((corr) => (
-                  <SymbolCard
-                    key={corr.id}
-                    correspondence={corr}
-                    entities={session.entities}
-                    decisions={session.decisions}
-                    hasAgentMetadata={audit.hasAgentMetadata}
-                    status={reviewState.correspondenceStatus[corr.id] ?? 'pending'}
-                    comments={reviewState.comments.filter(
-                      (c) => c.targetType === 'correspondence' && c.targetId === corr.id
-                    )}
-                    defaultLayout={defaultCardLayout}
-                    canOpenFile={capabilities.canOpenWorkspaceFile}
-                    onSetStatus={(st) => handleSetCorrStatus(corr.id, st)}
-                    onAddComment={(body) =>
-                      handleAddComment({
-                        targetType: 'correspondence',
-                        targetId: corr.id,
-                        targetLabel: corr.title,
-                        filePath: corr.primaryFilePath,
-                        body,
-                      })
-                    }
-                    onDeleteComment={handleDeleteComment}
-                    onSelectDecision={(decId) => setSelection({ kind: 'decision', id: decId })}
-                    onJumpToCorrespondence={handleJumpToCorrespondence}
-                    onOpenFile={handleOpenFile}
-                  />
-                ))}
-              </>
             )}
           </main>
         </div>
       )}
 
-      {activeTab === 'walkthrough' && (
-        <WalkthroughView
+      {activeTab === 'uml' && (
+        <UmlDiffView
           session={session}
           reviewState={reviewState}
-          defaultCardLayout={defaultCardLayout}
-          canOpenFile={capabilities.canOpenWorkspaceFile}
-          onSetDecisionStatus={handleSetDecisionStatus}
-          onSetCorrStatus={handleSetCorrStatus}
-          onAddComment={handleAddComment}
-          onDeleteComment={handleDeleteComment}
-          onOpenFile={handleOpenFile}
-          onJumpToCorrespondence={(corrId) => {
+          bufferLines={bufferLines}
+          onSetCorrespondencesStatus={handleSetCorrespondencesStatus}
+          onOpenInWorkspace={(fp) => {
             setActiveTab('workspace');
-            handleJumpToCorrespondence(corrId);
+            setSelection({ kind: 'file', path: fp });
+            handleSetFileCardCollapsed(fp, false);
           }}
-          onAskExplain={() => void handleAskExplain()}
-        />
-      )}
-
-      {activeTab === 'semantic-file' && (
-        <SemanticFileView
-          session={session}
-          reviewState={reviewState}
-          initialFilePath={selection.kind === 'file' ? selection.path : undefined}
-          canOpenFile={capabilities.canOpenWorkspaceFile}
-          onSetCorrStatus={handleSetCorrStatus}
-          onOpenFile={handleOpenFile}
         />
       )}
 
@@ -982,6 +1011,7 @@ export const App: React.FC = () => {
         <RefactorGraphView
           session={session}
           reviewState={reviewState}
+          bufferLines={bufferLines}
           defaultCardLayout={defaultCardLayout}
           canOpenFile={capabilities.canOpenWorkspaceFile}
           onSetCorrStatus={handleSetCorrStatus}
@@ -1000,6 +1030,14 @@ export const App: React.FC = () => {
           sessionId={session.sessionId}
           files={session.files}
           initialFilePath={selection.kind === 'file' ? selection.path : undefined}
+          bufferLines={bufferLines}
+          railOpen={railOpen}
+          collapsedFolders={collapsedFolders}
+          hasAgentMetadata={audit.hasAgentMetadata}
+          fileReviewStatuses={fileReviewStatuses}
+          onToggleFolder={handleToggleFolder}
+          onSetAllCollapsed={handleSetAllCollapsed}
+          onRevealFile={handleRevealFile}
           bridge={bridge}
           onToast={showToast}
         />
@@ -1019,6 +1057,15 @@ export const App: React.FC = () => {
           })
         }
         onSendReview={() => void handleSendReview()}
+      />
+
+      <SettingsDialog
+        open={settingsOpen}
+        bufferLines={bufferLines}
+        theme={theme}
+        onChangeBufferLines={setBufferLines}
+        onChangeTheme={setTheme}
+        onClose={() => setSettingsOpen(false)}
       />
 
       {toast && <div className="toast">{toast}</div>}

@@ -20,6 +20,7 @@ import { SymbolCard } from './SymbolCard.js';
 interface RefactorGraphViewProps {
   session: DiffSession;
   reviewState: ReviewState;
+  bufferLines: number;
   defaultCardLayout: 'split' | 'unified';
   canOpenFile: boolean;
   onSetCorrStatus: (corrId: string, status: ApprovalStatus) => void;
@@ -101,26 +102,10 @@ function truncateLabel(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-function cubicPoint(
-  t: number,
-  x1: number,
-  y1: number,
-  cx1: number,
-  cy1: number,
-  cx2: number,
-  cy2: number,
-  x2: number,
-  y2: number
-): { x: number; y: number } {
-  const u = 1 - t;
-  const x = u * u * u * x1 + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * x2;
-  const y = u * u * u * y1 + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * y2;
-  return { x, y };
-}
-
 export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
   session,
   reviewState,
+  bufferLines,
   defaultCardLayout,
   canOpenFile,
   onSetCorrStatus,
@@ -487,14 +472,11 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
               ))}
 
               {/* Transform Edges (Old -> New) */}
-              {visibleCorrs.map((corr, corrIdx) => {
+              {visibleCorrs.map((corr) => {
                 const isSel = corr.id === selectedCorrId;
                 const isUnexp =
                   session.coverageAudit.hasAgentMetadata && unexplainedSet.has(corr.id);
                 const stroke = edgeColor(corr.kind, isUnexp);
-                const labelText = corr.kind.replace(/_/g, ' ');
-                const pillW = Math.max(54, Math.round(labelText.length * 6.2 + 16));
-                const tPos = [0.5, 0.36, 0.64][corrIdx % 3]!;
 
                 return corr.oldEntityIds.flatMap((oldId) => {
                   const from = layout.nodeByEntityId.get(oldId);
@@ -511,7 +493,6 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
                     const cx1 = x1 + ctrlOffset;
                     const cx2 = x2 - ctrlOffset;
                     const d = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`;
-                    const pt = cubicPoint(tPos, x1, y1, cx1, y1, cx2, y2, x2, y2);
 
                     return (
                       <g
@@ -519,6 +500,7 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
                         style={{ cursor: 'pointer' }}
                         onClick={() => setSelectedCorrId(corr.id)}
                       >
+                        <title>{corr.title}</title>
                         <path
                           d={d}
                           fill="none"
@@ -529,29 +511,6 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
                         />
                         <circle cx={x1} cy={y1} r={3.5} fill={stroke} />
                         <circle cx={x2} cy={y2} r={3.5} fill={stroke} />
-                        {(corr.kind !== 'modified' || isSel) && (
-                          <g transform={`translate(${pt.x}, ${pt.y})`}>
-                            <rect
-                              x={-pillW / 2}
-                              y={-9}
-                              width={pillW}
-                              height={18}
-                              rx={9}
-                              fill="var(--bg-primary)"
-                              stroke={stroke}
-                              strokeWidth={1}
-                            />
-                            <text
-                              textAnchor="middle"
-                              y={3.5}
-                              fill={stroke}
-                              fontSize="9.5"
-                              fontWeight="700"
-                            >
-                              {labelText}
-                            </text>
-                          </g>
-                        )}
                       </g>
                     );
                   });
@@ -671,13 +630,18 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
           </div>
           <SymbolCard
             correspondence={selectedCorr}
+            fileStatus={
+              session.files.find((f) => f.path === selectedCorr.primaryFilePath)?.status
+            }
             entities={session.entities}
+            fileContext={session.fileContexts?.[selectedCorr.primaryFilePath]}
             decisions={session.decisions}
             hasAgentMetadata={session.coverageAudit.hasAgentMetadata}
             status={reviewState.correspondenceStatus[selectedCorr.id] ?? 'pending'}
             comments={reviewState.comments.filter(
               (c) => c.targetType === 'correspondence' && c.targetId === selectedCorr.id
             )}
+            bufferLines={bufferLines}
             defaultLayout={defaultCardLayout}
             canOpenFile={canOpenFile}
             onSetStatus={(st) => onSetCorrStatus(selectedCorr.id, st)}
@@ -692,7 +656,6 @@ export const RefactorGraphView: React.FC<RefactorGraphViewProps> = ({
             }
             onDeleteComment={onDeleteComment}
             onSelectDecision={onSelectDecisionInWorkspace}
-            onJumpToCorrespondence={(targetId) => setSelectedCorrId(targetId)}
             onOpenFile={onOpenFile}
           />
         </section>

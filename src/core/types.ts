@@ -223,6 +223,76 @@ export interface SnapshotMeta {
   files: string[];
 }
 
+export interface FileContextData {
+  oldLines: Record<number, string>;
+  newLines: Record<number, string>;
+  newToOldUnchanged: Record<number, number>;
+  oldToNewUnchanged: Record<number, number>;
+  totalOldLines: number;
+  totalNewLines: number;
+}
+
+export type UmlVisibility = 'public' | 'protected' | 'private';
+export type UmlNodeKind = 'class' | 'struct' | 'interface' | 'enum' | 'file';
+export type UmlChangeKind =
+  | 'added'
+  | 'deleted'
+  | 'renamed'
+  | 'signature_changed'
+  | 'body_changed'
+  | 'unchanged';
+export type UmlMemberKind = 'field' | 'method' | 'function' | 'enum_value';
+export type UmlEdgeKind = 'extends' | 'implements' | 'composition' | 'dependency';
+export type UmlEdgeChangeKind = 'added' | 'deleted' | 'unchanged';
+
+export interface UmlMember {
+  id: string;
+  kind: UmlMemberKind;
+  name: string;
+  oldName?: string;
+  visibility: UmlVisibility;
+  typeText?: string;
+  signature: string;
+  oldSignature?: string;
+  changeKind: UmlChangeKind;
+  correspondenceIds: string[];
+  filePaths: string[];
+  decisionIds: string[];
+  lineRange?: { filePath: string; startLine: number; endLine: number };
+}
+
+export interface UmlNode {
+  id: string;
+  kind: UmlNodeKind;
+  name: string;
+  qualifiedName: string;
+  namespace?: string;
+  filePaths: string[];
+  changeKind: 'added' | 'deleted' | 'modified' | 'renamed';
+  oldName?: string;
+  fields: UmlMember[];
+  methods: UmlMember[];
+  unchangedPublicCount: number;
+  correspondenceIds: string[];
+  decisionIds: string[];
+  unexplainedCount: number;
+  lineDelta: { added: number; deleted: number };
+}
+
+export interface UmlEdge {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  kind: UmlEdgeKind;
+  changeKind: UmlEdgeChangeKind;
+  label?: string;
+}
+
+export interface UmlGraph {
+  nodes: UmlNode[];
+  edges: UmlEdge[];
+}
+
 export interface DiffSession {
   sessionId: string;
   repoRoot: string;
@@ -231,11 +301,13 @@ export interface DiffSession {
   generatedAt: string;
   summary: string;
   files: FileSummary[];
+  fileContexts: Record<string, FileContextData>;
   entities: Record<string, CodeEntity>;
   correspondences: Correspondence[];
   decisions: AgentDecision[];
   coverageAudit: CoverageAudit;
   reviewState: ReviewState;
+  umlGraph?: UmlGraph;
 }
 
 export interface FileDiffPair {

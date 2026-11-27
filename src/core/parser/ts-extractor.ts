@@ -12,6 +12,7 @@ import {
   type LanguageExtractor,
   type ParseFileResult,
 } from './registry.js';
+import { extractTsUmlFile } from './ts-uml.js';
 
 const require = createRequire(import.meta.url);
 
@@ -496,7 +497,19 @@ export class TypeScriptJsExtractor implements LanguageExtractor {
     const language = detectLanguage(normPath);
 
     if (content.trim().length === 0) {
-      return { language, parserMode: 'tree-sitter', entities: [] };
+      return {
+        language,
+        parserMode: 'tree-sitter',
+        entities: [],
+        umlFile: {
+          filePath: normPath,
+          language,
+          types: [],
+          outOfLineMethods: [],
+          topLevelFunctions: [],
+          imports: [],
+        },
+      };
     }
 
     const grammar = await loadGrammar(language);
@@ -760,6 +773,8 @@ export class TypeScriptJsExtractor implements LanguageExtractor {
       };
     });
 
+    const umlFile = extractTsUmlFile(tree.rootNode, normPath, language, lines);
+
     tree.delete();
     parser.delete();
 
@@ -767,6 +782,7 @@ export class TypeScriptJsExtractor implements LanguageExtractor {
       language,
       parserMode: 'tree-sitter',
       entities,
+      umlFile,
     };
   }
 }

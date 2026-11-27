@@ -13,12 +13,10 @@ Unlike line-by-line git diffs that lose anchor points when function headers chan
 - **3-Tier Semantic Matcher & 100% Coverage Audit**
   - Validated agent hints (`rename`, `move`, `split`, `merge`) → exact structural identity → body-token + bigram similarity (with LIS reorder detection so ordinary line shifts stay `unchanged`).
   - Flags any real diff hunk omitted from agent decisions in an **Unexplained Changes** bucket.
-- **Five Synchronized Review Views**
-  - **Workspace**: Left rail (Agent Decisions, Unexplained Changes alert, File filter) + paired Old→New & Split/Merge symbol cards.
-  - **Walkthrough**: Guided step-by-step decision stepper with review progress bar, keyboard navigation (`←` / `→`), **Approve & Next**, and final Unexplained Changes audit step.
-  - **Semantic File**: Continuous two-column file view aligned by matched AST symbols instead of raw line numbers, with `Old ⇄ New` anchor pills, decision color stripes, collapsible unchanged rows, and cross-file jumps.
+- **Three Focused Review Views**
+  - **Workspace**: Left rail (Agent Decisions, Unexplained Changes alert, File filter) + one merged, semantically aligned code view per file with a **5-line context buffer** (adjustable) and Decisions listed directly above the code.
   - **Refactor Graph**: Interactive SVG node-link graph visualizing renames, moves, splits, merges, and cross-file `decl ↔ def` / type-link arcs with an inline node diff inspector.
-  - **Raw Diff**: Deterministic line-by-line git diff & copyable unified patch for ground-truth verification.
+  - **Raw Diff**: Deterministic line-by-line git diff (5-line context buffer default, expandable to full file) & copyable unified patch for ground-truth verification.
 - **MCP App + Interactive Review Loop**
   - Works natively in Antigravity (`aux_pane`, `global`, and inline) and Claude via SEP-1865 (`@modelcontextprotocol/ext-apps`).
   - Optional `snapshot_baseline` tool isolates agent edits on an already-dirty git working tree.

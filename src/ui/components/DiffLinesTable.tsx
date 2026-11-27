@@ -1,10 +1,23 @@
 import React from 'react';
-import type { DiffLine, InlineSpan } from '../../core/types.js';
+import { AlertTriangle, Sparkles } from 'lucide-react';
+import type {
+  CodeEntity,
+  Correspondence,
+  DiffLine,
+  FileSummary,
+  InlineSpan,
+} from '../../core/types.js';
+import type { MergedCodeRow } from '../../core/merge-file-view.js';
 
 interface DiffLinesTableProps {
-  lines: DiffLine[];
+  lines?: DiffLine[];
+  rows?: MergedCodeRow[];
   layout: 'split' | 'unified';
-  maxCollapsedContext?: number;
+  fileStatus?: FileSummary['status'];
+  entities?: Record<string, CodeEntity>;
+  hasAgentMetadata?: boolean;
+  activePairByCorrId?: Record<string, number>;
+  onSelectPair?: (corrId: string, pairIdx: number) => void;
 }
 
 function renderSpans(spans: InlineSpan[] | undefined, fallbackText: string | undefined) {
@@ -30,21 +43,132 @@ function renderSpans(spans: InlineSpan[] | undefined, fallbackText: string | und
   });
 }
 
-export const DiffLinesTable: React.FC<DiffLinesTableProps> = ({ lines, layout }) => {
-  if (lines.length === 0) {
+function renderDividerContent(
+  corr: Correspondence,
+  entities: Record<string, CodeEntity> | undefined,
+  hasAgentMetadata: boolean | undefined,
+  activePairIdx: number,
+  onSelectPair?: (corrId: string, pairIdx: number) => void
+) {
+  const isUnexplained =
+    Boolean(hasAgentMetadata) && corr.kind !== 'unchanged' && corr.decisionIds.length === 0;
+
+  return (
+    <div className="inline-semantic-divider">
+      <div className="inline-semantic-divider-main">
+        <span className="inline-divider-title">{corr.title}</span>
+        {corr.subtitle && <span className="inline-divider-sub">{corr.subtitle}</span>}
+        {isUnexplained && (
+          <span className="badge badge-unexplained">
+            <AlertTriangle size={10} />
+            Unexplained
+          </span>
+        )}
+      </div>
+
+      {corr.agentNote && (
+        <div className="inline-divider-note">
+          <Sparkles size={11} style={{ color: 'var(--purple)', flexShrink: 0 }} />
+          <span>{corr.agentNote}</span>
+        </div>
+      )}
+
+      {corr.pairDiffs && corr.pairDiffs.length > 0 && onSelectPair && (
+        <div className="inline-divider-pairs">
+          <button
+            type="button"
+            className={`chip ${activePairIdx === -1 ? 'active' : ''}`}
+            style={{ padding: '2px 7px', fontSize: 11 }}
+            onClick={() => onSelectPair(corr.id, -1)}
+          >
+            Combined
+          </button>
+          {corr.pairDiffs.map((pd, idx) => {
+            const oldE = entities?.[pd.oldEntityId];
+            const newE = entities?.[pd.newEntityId];
+            return (
+              <button
+                key={`${pd.oldEntityId}-${pd.newEntityId}`}
+                type="button"
+                className={`chip ${activePairIdx === idx ? 'active' : ''}`}
+                style={{ padding: '2px 7px', fontSize: 11 }}
+                onClick={() => onSelectPair(corr.id, idx)}
+              >
+                {oldE?.name ?? 'old'} → {newE?.name ?? 'new'} ({Math.round(pd.similarity * 100)}%)
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const DiffLinesTable: React.FC<DiffLinesTableProps> = ({
+  lines,
+  rows,
+  layout,
+  fileStatus,
+  entities,
+  hasAgentMetadata,
+  activePairByCorrId,
+  onSelectPair,
+}) => {
+  const effectiveRows: MergedCodeRow[] =
+    rows ?? (lines ?? []).map((line) => ({ rowKind: 'line' as const, line }));
+
+  if (effectiveRows.length === 0) {
     return (
       <div style={{ padding: '10px 12px', color: 'var(--text-tertiary)', fontSize: 12 }}>
-        No textual line differences inside this entity.
+        No textual line differences.
       </div>
     );
   }
 
-  if (layout === 'unified') {
+  const effectiveLayout: 'split' | 'unified' =
+    fileStatus === 'added' || fileStatus === 'deleted' ? 'unified' : layout;
+
+  const colSpan = effectiveLayout === 'unified' ? 4 : 6;
+
+  if (effectiveLayout === 'unified') {
     return (
       <div className="diff-scroll">
         <table className="diff-table">
+          <colgroup>
+            <col style={{ width: '44px' }} />
+            <col style={{ width: '44px' }} />
+            <col style={{ width: '18px' }} />
+            <col />
+          </colgroup>
           <tbody>
-            {lines.map((line, idx) => {
+            {effectiveRows.map((row, idx) => {
+              if (row.rowKind === 'gap') {
+                return (
+                  <tr key={`gap-${idx}`} className="diff-gap-row">
+                    <td colSpan={colSpan} className="diff-gap-cell">
+                      ⋯ {row.hiddenCount} unchanged {row.hiddenCount === 1 ? 'line' : 'lines'}
+                    </td>
+                  </tr>
+                );
+              }
+              if (row.rowKind === 'semantic-divider') {
+                const pairIdx = activePairByCorrId?.[row.correspondence.id] ?? -1;
+                return (
+                  <tr key={`div-${row.correspondence.id}-${idx}`} className="diff-semantic-row">
+                    <td colSpan={colSpan} className="diff-semantic-cell">
+                      {renderDividerContent(
+                        row.correspondence,
+                        entities,
+                        hasAgentMetadata,
+                        pairIdx,
+                        onSelectPair
+                      )}
+                    </td>
+                  </tr>
+                );
+              }
+
+              const line = row.line;
               if (line.type === 'context') {
                 return (
                   <tr key={idx}>
@@ -75,7 +199,6 @@ export const DiffLinesTable: React.FC<DiffLinesTableProps> = ({ lines, layout })
                   </tr>
                 );
               }
-              // modify -> show paired delete + add with inline word highlights
               return (
                 <React.Fragment key={idx}>
                   <tr className="diff-row-delete">
@@ -112,7 +235,34 @@ export const DiffLinesTable: React.FC<DiffLinesTableProps> = ({ lines, layout })
           <col style={{ width: 'calc(50% - 62px)' }} />
         </colgroup>
         <tbody>
-          {lines.map((line, idx) => {
+          {effectiveRows.map((row, idx) => {
+            if (row.rowKind === 'gap') {
+              return (
+                <tr key={`gap-${idx}`} className="diff-gap-row">
+                  <td colSpan={colSpan} className="diff-gap-cell">
+                    ⋯ {row.hiddenCount} unchanged {row.hiddenCount === 1 ? 'line' : 'lines'}
+                  </td>
+                </tr>
+              );
+            }
+            if (row.rowKind === 'semantic-divider') {
+              const pairIdx = activePairByCorrId?.[row.correspondence.id] ?? -1;
+              return (
+                <tr key={`div-${row.correspondence.id}-${idx}`} className="diff-semantic-row">
+                  <td colSpan={colSpan} className="diff-semantic-cell">
+                    {renderDividerContent(
+                      row.correspondence,
+                      entities,
+                      hasAgentMetadata,
+                      pairIdx,
+                      onSelectPair
+                    )}
+                  </td>
+                </tr>
+              );
+            }
+
+            const line = row.line;
             if (line.type === 'context') {
               return (
                 <tr key={idx}>
@@ -161,7 +311,6 @@ export const DiffLinesTable: React.FC<DiffLinesTableProps> = ({ lines, layout })
                 </tr>
               );
             }
-            // modify
             return (
               <tr key={idx}>
                 <td className="diff-gutter" style={{ background: 'var(--diff-del-gutter)', color: 'var(--diff-del-text)' }}>

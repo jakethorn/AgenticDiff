@@ -1,15 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRightLeft,
   Check,
   ChevronDown,
   ChevronRight,
   Columns2,
   ExternalLink,
   Flag,
-  GitBranch,
-  Link2,
   MessageSquare,
   Rows3,
   Sparkles,
@@ -20,74 +17,58 @@ import type {
   ApprovalStatus,
   CodeEntity,
   Correspondence,
-  CorrespondenceKind,
+  FileContextData,
+  FileSummary,
   ReviewComment,
 } from '../../core/types.js';
+import {
+  collapseDiffLinesWithBuffer,
+  expandCorrespondenceWithBuffer,
+} from '../../core/merge-file-view.js';
 import { DiffLinesTable } from './DiffLinesTable.js';
 
 interface SymbolCardProps {
   correspondence: Correspondence;
+  fileStatus?: FileSummary['status'];
   entities: Record<string, CodeEntity>;
+  fileContext?: FileContextData;
   decisions: AgentDecision[];
   hasAgentMetadata: boolean;
   status: ApprovalStatus;
   comments: ReviewComment[];
+  bufferLines?: number;
   defaultLayout: 'split' | 'unified';
   canOpenFile: boolean;
   onSetStatus: (status: ApprovalStatus) => void;
   onAddComment: (body: string) => void;
   onDeleteComment: (commentId: string) => void;
   onSelectDecision: (decisionId: string) => void;
-  onJumpToCorrespondence: (corrId: string) => void;
   onOpenFile: (filePath: string) => void;
-}
-
-const KIND_LABELS: Record<CorrespondenceKind, string> = {
-  unchanged: 'Unchanged',
-  modified: 'Modified',
-  renamed: 'Renamed',
-  moved: 'Moved',
-  renamed_and_moved: 'Renamed & Moved',
-  split: 'Split',
-  merged: 'Merged',
-  added: 'Added',
-  deleted: 'Deleted',
-};
-
-function provenanceLabel(corr: Correspondence): string {
-  switch (corr.source) {
-    case 'agent':
-      return 'Agent hint';
-    case 'ast_exact':
-      return 'AST exact';
-    case 'ast_similarity':
-      return `AST match ${Math.round(corr.confidence * 100)}%`;
-    case 'line_fallback':
-      return 'Line block';
-  }
 }
 
 export const SymbolCard: React.FC<SymbolCardProps> = ({
   correspondence,
+  fileStatus,
   entities,
+  fileContext,
   decisions,
   hasAgentMetadata,
   status,
   comments,
+  bufferLines = 5,
   defaultLayout,
   canOpenFile,
   onSetStatus,
   onAddComment,
   onDeleteComment,
   onSelectDecision,
-  onJumpToCorrespondence,
   onOpenFile,
 }) => {
   const [collapsed, setCollapsed] = useState(correspondence.kind === 'unchanged');
   const [layout, setLayout] = useState<'split' | 'unified'>(defaultLayout);
   const [showCommentBox, setShowCommentBox] = useState(false);
   const [draftComment, setDraftComment] = useState('');
-  const [activePairIdx, setActivePairIdx] = useState<number>(-1); // -1 = combined view
+  const [activePairIdx, setActivePairIdx] = useState<number>(-1);
 
   const isUnexplained =
     hasAgentMetadata &&
@@ -98,10 +79,19 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
     correspondence.decisionIds.includes(d.id)
   );
 
-  const activeDiff =
-    activePairIdx >= 0 && correspondence.pairDiffs?.[activePairIdx]
-      ? correspondence.pairDiffs[activePairIdx]!.diff
-      : correspondence.intraDiff;
+  const bufferedRows = useMemo(() => {
+    const overrideLines =
+      activePairIdx >= 0 && correspondence.pairDiffs?.[activePairIdx]
+        ? correspondence.pairDiffs[activePairIdx]!.diff.lines
+        : undefined;
+    const expanded = expandCorrespondenceWithBuffer(
+      correspondence,
+      fileContext,
+      bufferLines,
+      overrideLines
+    );
+    return collapseDiffLinesWithBuffer(expanded.lines, bufferLines);
+  }, [activePairIdx, bufferLines, correspondence, fileContext]);
 
   const cardClass = [
     'symbol-card',
@@ -136,16 +126,6 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
               {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
             </button>
 
-            <span className={`badge badge-${correspondence.kind}`}>
-              {(correspondence.kind === 'split' || correspondence.kind === 'merged') && (
-                <GitBranch size={11} />
-              )}
-              {(correspondence.kind === 'renamed' ||
-                correspondence.kind === 'moved' ||
-                correspondence.kind === 'renamed_and_moved') && <ArrowRightLeft size={11} />}
-              {KIND_LABELS[correspondence.kind]}
-            </span>
-
             <span className="symbol-name">{correspondence.title}</span>
 
             {isUnexplained && (
@@ -170,9 +150,6 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
               </button>
             ))}
             {correspondence.subtitle && <span>{correspondence.subtitle}</span>}
-            <span className="badge badge-neutral" style={{ fontSize: 10.5, padding: '1px 6px' }}>
-              {provenanceLabel(correspondence)}
-            </span>
           </div>
         </div>
 
@@ -180,14 +157,16 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
           <span className="delta-add">+{correspondence.lineDelta.added}</span>
           <span className="delta-del">-{correspondence.lineDelta.deleted}</span>
 
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setLayout((l) => (l === 'split' ? 'unified' : 'split'))}
-            title={layout === 'split' ? 'Switch to unified diff' : 'Switch to side-by-side diff'}
-          >
-            {layout === 'split' ? <Rows3 size={13} /> : <Columns2 size={13} />}
-          </button>
+          {fileStatus !== 'added' && fileStatus !== 'deleted' && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setLayout((l) => (l === 'split' ? 'unified' : 'split'))}
+              title={layout === 'split' ? 'Switch to unified diff' : 'Switch to side-by-side diff'}
+            >
+              {layout === 'split' ? <Rows3 size={13} /> : <Columns2 size={13} />}
+            </button>
+          )}
 
           <button
             type="button"
@@ -209,9 +188,10 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
 
           <button
             type="button"
-            className="icon-btn"
+            className={`icon-btn ${showCommentBox ? 'active-comment' : ''}`}
             onClick={() => setShowCommentBox((v) => !v)}
             title="Add review comment"
+            aria-expanded={showCommentBox}
           >
             <MessageSquare size={13} />
             {comments.length > 0 && <span>{comments.length}</span>}
@@ -245,52 +225,6 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
         </div>
       )}
 
-      {correspondence.crossFileLinks.length > 0 && (
-        <div className="cross-links-strip">
-          <Link2 size={12} style={{ color: 'var(--accent)' }} />
-          <span style={{ color: 'var(--text-tertiary)', fontWeight: 600 }}>Linked:</span>
-          {correspondence.crossFileLinks.map((link) => (
-            <button
-              key={link.targetCorrespondenceId}
-              type="button"
-              className="cross-link-chip"
-              onClick={() => onJumpToCorrespondence(link.targetCorrespondenceId)}
-            >
-              {link.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {!collapsed && correspondence.pairDiffs && correspondence.pairDiffs.length > 0 && (
-        <div className="split-tabs">
-          <button
-            type="button"
-            className={`chip ${activePairIdx === -1 ? 'active' : ''}`}
-            onClick={() => setActivePairIdx(-1)}
-          >
-            Combined {correspondence.kind === 'split' ? 'Split' : 'Merge'} View
-          </button>
-          {correspondence.pairDiffs.map((pd, idx) => {
-            const oldE = entities[pd.oldEntityId];
-            const newE = entities[pd.newEntityId];
-            return (
-              <button
-                key={`${pd.oldEntityId}-${pd.newEntityId}`}
-                type="button"
-                className={`chip ${activePairIdx === idx ? 'active' : ''}`}
-                onClick={() => setActivePairIdx(idx)}
-              >
-                {oldE?.qualifiedName ?? 'old'} → {newE?.qualifiedName ?? 'new'} (
-                {Math.round(pd.similarity * 100)}%)
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {!collapsed && <DiffLinesTable lines={activeDiff.lines} layout={layout} />}
-
       {(comments.length > 0 || showCommentBox) && (
         <div className="comment-section">
           {comments.map((c) => (
@@ -315,13 +249,66 @@ export const SymbolCard: React.FC<SymbolCardProps> = ({
                 placeholder={`Comment on ${correspondence.title}…`}
                 value={draftComment}
                 onChange={(e) => setDraftComment(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setShowCommentBox(false);
+                  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    const trimmed = draftComment.trim();
+                    if (!trimmed) return;
+                    onAddComment(trimmed);
+                    setDraftComment('');
+                    setShowCommentBox(false);
+                  }
+                }}
+                autoFocus
               />
-              <button type="submit" className="icon-btn primary">
-                Add
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="submit" className="icon-btn primary" disabled={!draftComment.trim()}>
+                  Add
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowCommentBox(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
         </div>
+      )}
+
+      {!collapsed && correspondence.pairDiffs && correspondence.pairDiffs.length > 0 && (
+        <div className="split-tabs">
+          <button
+            type="button"
+            className={`chip ${activePairIdx === -1 ? 'active' : ''}`}
+            onClick={() => setActivePairIdx(-1)}
+          >
+            Combined View
+          </button>
+          {correspondence.pairDiffs.map((pd, idx) => {
+            const oldE = entities[pd.oldEntityId];
+            const newE = entities[pd.newEntityId];
+            return (
+              <button
+                key={`${pd.oldEntityId}-${pd.newEntityId}`}
+                type="button"
+                className={`chip ${activePairIdx === idx ? 'active' : ''}`}
+                onClick={() => setActivePairIdx(idx)}
+              >
+                {oldE?.qualifiedName ?? 'old'} → {newE?.qualifiedName ?? 'new'} (
+                {Math.round(pd.similarity * 100)}%)
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!collapsed && (
+        <DiffLinesTable rows={bufferedRows} layout={layout} fileStatus={fileStatus} />
       )}
     </article>
   );

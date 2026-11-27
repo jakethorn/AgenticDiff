@@ -1,15 +1,66 @@
 import path from 'node:path';
-import type { CodeEntity } from '../types.js';
+import type { CodeEntity, UmlMemberKind, UmlVisibility } from '../types.js';
 
 export interface ExtractedEntityInternal extends CodeEntity {
   normalizedTokens: string[];
   bodyTokens: string[];
 }
 
+export interface ExtractedUmlMember {
+  kind: UmlMemberKind;
+  name: string;
+  visibility: UmlVisibility;
+  typeText?: string;
+  signature: string;
+  signatureHash: string;
+  startLine: number;
+  endLine: number;
+  bodyText: string;
+  referencedTypeNames: string[];
+  bodyReferencedIdentifiers: string[];
+  isDeclarationOnly?: boolean;
+}
+
+export interface ExtractedUmlType {
+  kind: 'class' | 'struct' | 'interface' | 'enum';
+  name: string;
+  qualifiedName: string;
+  namespace?: string;
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  exported?: boolean;
+  extendsTypes: string[];
+  implementsTypes: string[];
+  fields: ExtractedUmlMember[];
+  methods: ExtractedUmlMember[];
+}
+
+export interface ExtractedUmlOutOfLineMethod extends ExtractedUmlMember {
+  parentQualifiedName: string;
+  filePath: string;
+}
+
+export interface ExtractedUmlImport {
+  specifier: string;
+  importedNames: string[];
+  isNamespaceImport?: boolean;
+}
+
+export interface ExtractedUmlFile {
+  filePath: string;
+  language: string;
+  types: ExtractedUmlType[];
+  outOfLineMethods: ExtractedUmlOutOfLineMethod[];
+  topLevelFunctions: ExtractedUmlMember[];
+  imports: ExtractedUmlImport[];
+}
+
 export interface ParseFileResult {
   language: string;
   parserMode: 'tree-sitter' | 'line-fallback';
   entities: ExtractedEntityInternal[];
+  umlFile?: ExtractedUmlFile;
 }
 
 export interface LanguageExtractor {
@@ -79,6 +130,159 @@ export function hashSignature(normalizedSig: string): string {
     h = Math.imul(h, 16777619);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+const IGNORED_TYPE_TOKENS = new Set([
+  'void',
+  'bool',
+  'char',
+  'short',
+  'int',
+  'long',
+  'float',
+  'double',
+  'signed',
+  'unsigned',
+  'auto',
+  'const',
+  'volatile',
+  'mutable',
+  'static',
+  'inline',
+  'virtual',
+  'explicit',
+  'constexpr',
+  'noexcept',
+  'typename',
+  'class',
+  'struct',
+  'enum',
+  'union',
+  'size_t',
+  'ptrdiff_t',
+  'int8_t',
+  'int16_t',
+  'int32_t',
+  'int64_t',
+  'uint8_t',
+  'uint16_t',
+  'uint32_t',
+  'uint64_t',
+  'string',
+  'number',
+  'boolean',
+  'symbol',
+  'bigint',
+  'object',
+  'unknown',
+  'any',
+  'never',
+  'null',
+  'undefined',
+  'readonly',
+  'keyof',
+  'typeof',
+  'infer',
+  'std',
+  'vector',
+  'map',
+  'set',
+  'unordered_map',
+  'unordered_set',
+  'list',
+  'deque',
+  'queue',
+  'stack',
+  'array',
+  'pair',
+  'tuple',
+  'optional',
+  'variant',
+  'expected',
+  'span',
+  'shared_ptr',
+  'unique_ptr',
+  'weak_ptr',
+  'string_view',
+  'function',
+  'exception',
+  'Array',
+  'ReadonlyArray',
+  'Record',
+  'Map',
+  'Set',
+  'ReadonlyMap',
+  'ReadonlySet',
+  'WeakMap',
+  'WeakSet',
+  'Promise',
+  'Partial',
+  'Required',
+  'Readonly',
+  'Pick',
+  'Omit',
+  'Exclude',
+  'Extract',
+  'NonNullable',
+  'ReturnType',
+  'Parameters',
+  'React',
+  'FC',
+  'ReactNode',
+  'JSX',
+]);
+
+function stripCommentsAndStrings(source: string): string {
+  return source.replace(
+    /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g,
+    ' '
+  );
+}
+
+/**
+ * Extracts deduplicated referenced user type names from a type annotation or signature slice,
+ * stripping comments/strings, resolving C++ `::` scopes to their rightmost segment, and
+ * filtering out primitives, keywords, STL containers, and common TS built-ins.
+ */
+export function extractReferencedTypeNames(typeText: string): string[] {
+  const stripped = stripCommentsAndStrings(typeText);
+  const matches = stripped.match(
+    /(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*/g
+  );
+  if (!matches) return [];
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const match of matches) {
+    const parts = match.split('::');
+    const name = parts[parts.length - 1] ?? '';
+    if (!name || IGNORED_TYPE_TOKENS.has(name)) continue;
+    if (!seen.has(name)) {
+      seen.add(name);
+      result.push(name);
+    }
+  }
+  return result;
+}
+
+/**
+ * Extracts unique identifier tokens from a method or function body after stripping
+ * block/line comments and single/double/template string literals.
+ */
+export function extractBodyIdentifiers(bodyText: string): string[] {
+  const stripped = stripCommentsAndStrings(bodyText);
+  const matches = stripped.match(/(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*/g);
+  if (!matches) return [];
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const token of matches) {
+    if (!seen.has(token)) {
+      seen.add(token);
+      result.push(token);
+    }
+  }
+  return result;
 }
 
 /**

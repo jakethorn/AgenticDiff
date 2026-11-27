@@ -12,6 +12,7 @@ import {
   type LanguageExtractor,
   type ParseFileResult,
 } from './registry.js';
+import { extractCppUmlFile } from './cpp-uml.js';
 
 const require = createRequire(import.meta.url);
 
@@ -790,7 +791,19 @@ export class CppExtractor implements LanguageExtractor {
     const language = detectLanguage(normPath);
 
     if (content.trim().length === 0) {
-      return { language, parserMode: 'tree-sitter', entities: [] };
+      return {
+        language,
+        parserMode: 'tree-sitter',
+        entities: [],
+        umlFile: {
+          filePath: normPath,
+          language,
+          types: [],
+          outOfLineMethods: [],
+          topLevelFunctions: [],
+          imports: [],
+        },
+      };
     }
 
     const grammar = await loadCppGrammar(ext);
@@ -848,6 +861,8 @@ export class CppExtractor implements LanguageExtractor {
       };
     });
 
+    const umlFile = extractCppUmlFile(tree.rootNode, normPath, language, lines);
+
     tree.delete();
     parser.delete();
 
@@ -855,6 +870,7 @@ export class CppExtractor implements LanguageExtractor {
       language,
       parserMode: 'tree-sitter',
       entities,
+      umlFile,
     };
   }
 }
