@@ -7,6 +7,7 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { analyzeFilePairs } from '../src/core/analyzer.js';
 import type { DiffSession, RawFileDiff, ReviewState } from '../src/core/types.js';
 import { createMcpServer } from '../src/server/mcp-server.js';
 import { SessionService } from '../src/server/session-service.js';
@@ -169,5 +170,175 @@ describe('MCP Server, Persistence & Snapshot Isolation', () => {
     expect(session.files.map((f) => f.path)).toEqual(['b.ts']);
     expect(session.coverageAudit.coveragePercent).toBe(100);
     expect(session.correspondences.find((c) => c.title === 'beta → betaRenamed')).toBeDefined();
+  });
+
+  it('drops decisions, testReport, and custom summary when analyzeFilePairs receives zero changed files', async () => {
+    const session = await analyzeFilePairs({
+      repoRoot: '/virtual',
+      baseline: { kind: 'git', ref: 'HEAD', commitShort: 'abc1234', label: 'HEAD (abc1234)' },
+      filePairs: [],
+      input: {
+        summary: 'Stale summary from previous diff',
+        decisions: [
+          {
+            id: 'd1',
+            title: 'Stale decision',
+            rationale: 'Should not survive an empty diff',
+            category: 'feature',
+            files: ['src/foo.ts'],
+          },
+        ],
+        testReport: {
+          suites: [{ name: 'Unit', passed: 5, failed: 0 }],
+        },
+      },
+    });
+
+    expect(session.files).toEqual([]);
+    expect(session.decisions).toEqual([]);
+    expect(session.correspondences).toEqual([]);
+    expect(session.testReport).toBeUndefined();
+    expect(session.summary).toBe('No changes detected');
+    expect(session.coverageAudit.hasAgentMetadata).toBe(false);
+  });
+
+  it('clears stale decisions and testReport on reanalyze after changes are committed or reverted, and prunes reverted decisions', async () => {
+    const repoDir = await makeTempDir('agentic-diff-reanalyze-');
+    const dataDir = await makeTempDir('agentic-diff-reanalyze-data-');
+
+    const git = (args: string[]) => execFileAsync('git', args, { cwd: repoDir });
+    await git(['init']);
+    await git(['config', 'user.email', 'test@example.com']);
+    await git(['config', 'user.name', 'Test User']);
+
+    const fileA = path.join(repoDir, 'a.ts');
+    const fileB = path.join(repoDir, 'b.ts');
+    await fs.writeFile(fileA, 'export function alpha() { return 1; }\n', 'utf8');
+    await fs.writeFile(fileB, 'export function beta() { return 2; }\n', 'utf8');
+    await git(['add', '.']);
+    await git(['commit', '-m', 'Initial commit']);
+
+    // Edit both files and present with 2 decisions + testReport
+    await fs.writeFile(fileA, 'export function alpha() { return 10; }\n', 'utf8');
+    await fs.writeFile(fileB, 'export function beta() { return 20; }\n', 'utf8');
+
+    const service = new SessionService(dataDir);
+    const { session: initial } = await service.analyzeRepository({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      summary: 'Updated alpha and beta',
+      decisions: [
+        {
+          id: 'd-alpha',
+          title: 'Update alpha return value',
+          rationale: 'Returns 10',
+          category: 'feature',
+          files: ['a.ts'],
+        },
+        {
+          id: 'd-beta',
+          title: 'Update beta return value',
+          rationale: 'Returns 20',
+          category: 'feature',
+          files: ['b.ts'],
+        },
+      ],
+      testReport: {
+        suites: [{ name: 'Unit', passed: 2, failed: 0 }],
+      },
+    });
+
+    expect(initial.decisions).toHaveLength(2);
+    expect(initial.testReport).toBeDefined();
+
+    // 1. Revert only b.ts on the same baseline -> d-beta should be pruned, d-alpha + testReport preserved
+    await git(['checkout', '--', 'b.ts']);
+    const afterPartialRevert = await service.reanalyze({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      preserveDecisionsFromSessionId: initial.sessionId,
+    });
+    expect(afterPartialRevert.files.map((f) => f.path)).toEqual(['a.ts']);
+    expect(afterPartialRevert.decisions.map((d) => d.id)).toEqual(['d-alpha']);
+    expect(afterPartialRevert.testReport).toBeDefined();
+
+    // 2. Commit remaining change -> working tree clean -> decisions, testReport, summary cleared
+    await git(['add', '.']);
+    await git(['commit', '-m', 'Commit alpha']);
+    const afterCommit = await service.reanalyze({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      preserveDecisionsFromSessionId: afterPartialRevert.sessionId,
+    });
+    expect(afterCommit.files).toEqual([]);
+    expect(afterCommit.decisions).toEqual([]);
+    expect(afterCommit.testReport).toBeUndefined();
+    expect(afterCommit.summary).toBe('No changes detected');
+    expect(afterCommit.coverageAudit.hasAgentMetadata).toBe(false);
+
+    // 3. Even if user edits a new file after committing before refreshing from the pre-commit session,
+    // HEAD moved so old decisions/testReport must NOT leak onto the new commit's diff
+    const fileC = path.join(repoDir, 'c.ts');
+    await fs.writeFile(fileC, 'export function gamma() { return 3; }\n', 'utf8');
+    const afterCommitThenEdit = await service.reanalyze({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      preserveDecisionsFromSessionId: afterPartialRevert.sessionId,
+    });
+    expect(afterCommitThenEdit.files.map((f) => f.path)).toEqual(['c.ts']);
+    expect(afterCommitThenEdit.decisions).toEqual([]);
+    expect(afterCommitThenEdit.testReport).toBeUndefined();
+    expect(afterCommitThenEdit.coverageAudit.hasAgentMetadata).toBe(false);
+  });
+
+  it('clears decisions and testReport on reanalyze when all uncommitted changes are reverted without moving HEAD', async () => {
+    const repoDir = await makeTempDir('agentic-diff-revert-all-');
+    const dataDir = await makeTempDir('agentic-diff-revert-all-data-');
+
+    const git = (args: string[]) => execFileAsync('git', args, { cwd: repoDir });
+    await git(['init']);
+    await git(['config', 'user.email', 'test@example.com']);
+    await git(['config', 'user.name', 'Test User']);
+
+    const fileA = path.join(repoDir, 'a.ts');
+    await fs.writeFile(fileA, 'export function alpha() { return 1; }\n', 'utf8');
+    await git(['add', '.']);
+    await git(['commit', '-m', 'Initial commit']);
+
+    await fs.writeFile(fileA, 'export function alpha() { return 99; }\n', 'utf8');
+
+    const service = new SessionService(dataDir);
+    const { session: initial } = await service.analyzeRepository({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      summary: 'Change alpha to 99',
+      decisions: [
+        {
+          id: 'd1',
+          title: 'Change alpha',
+          rationale: 'Updated constant',
+          category: 'feature',
+          files: ['a.ts'],
+        },
+      ],
+      testReport: {
+        suites: [{ name: 'Unit', passed: 1, failed: 0 }],
+      },
+    });
+
+    expect(initial.decisions).toHaveLength(1);
+
+    await git(['checkout', '--', 'a.ts']);
+    const afterRevertAll = await service.reanalyze({
+      repoPath: repoDir,
+      baseline: 'HEAD',
+      preserveDecisionsFromSessionId: initial.sessionId,
+    });
+
+    expect(afterRevertAll.files).toEqual([]);
+    expect(afterRevertAll.decisions).toEqual([]);
+    expect(afterRevertAll.testReport).toBeUndefined();
+    expect(afterRevertAll.summary).toBe('No changes detected');
+    expect(afterRevertAll.coverageAudit.hasAgentMetadata).toBe(false);
   });
 });

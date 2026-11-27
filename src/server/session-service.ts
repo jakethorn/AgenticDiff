@@ -59,7 +59,13 @@ export class SessionService {
     return this.store.createSnapshot(repoRoot, files, label);
   }
 
-  async analyzeRepository(input: PresentDiffInput = {}): Promise<{
+  async analyzeRepository(
+    input: PresentDiffInput = {},
+    reanalyzeOpts?: {
+      prevBaseline?: BaselineInfo;
+      pruneUnmatchedDecisions?: boolean;
+    }
+  ): Promise<{
     session: DiffSession;
     filePairs: FileDiffPair[];
   }> {
@@ -109,16 +115,59 @@ export class SessionService {
       baseline = gitResult.baseline;
     }
 
-    const session = await analyzeFilePairs({
+    const prevBaseline = reanalyzeOpts?.prevBaseline;
+    const baselineCommitChanged = Boolean(
+      prevBaseline?.kind === 'git' &&
+        baseline.kind === 'git' &&
+        prevBaseline.commitShort &&
+        baseline.commitShort &&
+        prevBaseline.commitShort !== baseline.commitShort
+    );
+
+    const strippedInput: PresentDiffInput = {
+      repoPath: input.repoPath,
+      baseline: input.baseline,
+      snapshotId: input.snapshotId,
+    };
+
+    let effectiveInput: PresentDiffInput =
+      filePairs.length === 0 || baselineCommitChanged ? strippedInput : input;
+
+    const resolvedBaselines = availableBaselines.length > 0 ? availableBaselines : [baseline];
+    let session = await analyzeFilePairs({
       repoRoot,
       baseline,
-      availableBaselines:
-        availableBaselines.length > 0 ? availableBaselines : [baseline],
+      availableBaselines: resolvedBaselines,
       filePairs,
-      input,
+      input: effectiveInput,
     });
 
-    this.lastInputBySession.set(session.sessionId, input);
+    if (
+      reanalyzeOpts?.pruneUnmatchedDecisions &&
+      effectiveInput.decisions &&
+      effectiveInput.decisions.length > 0
+    ) {
+      const keptDecisions = effectiveInput.decisions.filter(
+        (_, idx) => (session.decisions[idx]?.correspondenceIds.length ?? 0) > 0
+      );
+      if (keptDecisions.length !== effectiveInput.decisions.length) {
+        const hasMatchedAgentHints = session.correspondences.some((c) => c.source === 'agent');
+        effectiveInput =
+          keptDecisions.length === 0 && !hasMatchedAgentHints
+            ? strippedInput
+            : { ...effectiveInput, decisions: keptDecisions };
+        session = await analyzeFilePairs({
+          sessionId: session.sessionId,
+          repoRoot,
+          baseline,
+          availableBaselines: resolvedBaselines,
+          filePairs,
+          input: effectiveInput,
+        });
+      }
+    }
+
+    this.lastInputBySession.set(session.sessionId, effectiveInput);
     await this.store.saveSession(session, filePairs);
     return { session, filePairs };
   }
@@ -184,6 +233,7 @@ export class SessionService {
       ? this.lastInputBySession.get(params.preserveDecisionsFromSessionId)
       : undefined;
 
+    let prevBaseline: BaselineInfo | undefined;
     if (params.preserveDecisionsFromSessionId) {
       const prev = await this.store.getSessionBundle(params.preserveDecisionsFromSessionId);
       if (prev?.session.baseline.kind === 'demo') {
@@ -191,6 +241,7 @@ export class SessionService {
         const { session } = await this.createDemoSession(id);
         return session;
       }
+      prevBaseline = prev?.session.baseline;
     }
 
     const mergedInput: PresentDiffInput = {
@@ -203,7 +254,10 @@ export class SessionService {
       testReport: prevInput?.testReport,
     };
 
-    const { session } = await this.analyzeRepository(mergedInput);
+    const { session } = await this.analyzeRepository(mergedInput, {
+      prevBaseline,
+      pruneUnmatchedDecisions: Boolean(params.preserveDecisionsFromSessionId),
+    });
     return session;
   }
 }

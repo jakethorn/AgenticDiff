@@ -182,13 +182,15 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
     if (newParsed.umlFile) newUmlFiles.push(newParsed.umlFile);
   }
 
+  const effectiveInput = filePairs.length === 0 ? undefined : input;
+
   const matched = matchWorkspace({
     filePairs,
     oldEntities,
     newEntities,
     fileMetaByPath,
-    decisionsInput: input?.decisions,
-    correspondenceHints: input?.correspondences,
+    decisionsInput: effectiveInput?.decisions,
+    correspondenceHints: effectiveInput?.correspondences,
   });
 
   const umlGraph = buildUmlGraph({
@@ -212,7 +214,7 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
       ? 'No changes detected'
       : `${changedCount} semantic change${changedCount === 1 ? '' : 's'} across ${filePairs.length} file${filePairs.length === 1 ? '' : 's'}.`;
 
-  const testReport = normalizeTestReport(input?.testReport);
+  const testReport = normalizeTestReport(effectiveInput?.testReport);
 
   return {
     sessionId,
@@ -220,7 +222,7 @@ export async function analyzeFilePairs(options: AnalyzeFilePairsOptions): Promis
     baseline,
     availableBaselines,
     generatedAt: new Date().toISOString(),
-    summary: input?.summary?.trim() || defaultSummary,
+    summary: effectiveInput?.summary?.trim() || defaultSummary,
     files: matched.files,
     fileContexts,
     entities: matched.entities,
