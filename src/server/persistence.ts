@@ -29,7 +29,7 @@ export class DiskPersistenceStore {
     this.dataDir =
       dataDir ??
       process.env.AGENTIC_DIFF_DATA_DIR ??
-      path.join(os.tmpdir(), 'agentic-diff-checker-data');
+      path.join(os.tmpdir(), 'agentic-diff-data');
   }
 
   private get sessionsDir(): string {

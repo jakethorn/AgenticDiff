@@ -1,11 +1,10 @@
 {
-  "name": "agentic-diff-checker",
+  "name": "agentic-diff",
   "version": "0.2.0",
   "description": "AST-aware, agent-intent-driven semantic diff MCP App with UML Diff, Tests, and standalone web preview",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "agentic-diff-checker": "dist/server/cli.js",
     "agentic-diff": "dist/server/cli.js"
   },
   "files": [
@@ -31,11 +30,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/jakethorn/AgenticDiffChecker.git"
+    "url": "https://github.com/jakethorn/AgenticDiff.git"
   },
-  "homepage": "https://github.com/jakethorn/AgenticDiffChecker#readme",
+  "homepage": "https://github.com/jakethorn/AgenticDiff#readme",
   "bugs": {
-    "url": "https://github.com/jakethorn/AgenticDiffChecker/issues"
+    "url": "https://github.com/jakethorn/AgenticDiff/issues"
   },
   "scripts": {
     "build:ui": "vite build",

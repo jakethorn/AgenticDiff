@@ -57,7 +57,7 @@ export class DiffBridge {
 
     if (isEmbedded) {
       try {
-        const app = new App({ name: 'AgenticDiffChecker', version: '0.1.0' }, {});
+        const app = new App({ name: 'AgenticDiff', version: '0.2.0' }, {});
         this.mcpApp = app;
 
         // Register handlers BEFORE connect() so no host notification is missed

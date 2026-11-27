@@ -40,11 +40,11 @@ export class SessionService {
     } catch {
       return `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>AgenticDiffChecker — Build Required</title></head>
+<head><meta charset="utf-8"><title>AgenticDiff — Build Required</title></head>
 <body style="font-family:system-ui,sans-serif;padding:24px;color:#e5e7eb;background:#111827;">
-  <h2>AgenticDiffChecker UI bundle not found</h2>
+  <h2>AgenticDiff UI bundle not found</h2>
   <p>Expected bundled single-file HTML at <code>${targetPath}</code>.</p>
-  <p>Run <code>npm run build:ui</code> in the AgenticDiffChecker repository and reopen this view.</p>
+  <p>Run <code>npm run build:ui</code> in the AgenticDiff repository and reopen this view.</p>
 </body>
 </html>`;
     }

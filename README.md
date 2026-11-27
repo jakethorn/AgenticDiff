@@ -1,4 +1,4 @@
-# AgenticDiffChecker
+# AgenticDiff
 
 An AST-aware, agent-intent-driven semantic diff viewer built as a cross-host **MCP App** (native in **Antigravity**, **Claude Code**, **Claude Desktop**, **Cursor**, and any MCP client via SEP-1865) with a **standalone local web viewer**.
 
@@ -26,7 +26,7 @@ Requires **Node.js >= 20**.
 Installs the portable plugin bundle (MCP server, logo, entrypoints, and `semantic-diff` skill) into `~/.gemini/config/plugins/agentic-diff/`:
 
 ```bash
-npx -y agentic-diff-checker install
+npx -y agentic-diff install
 ```
 
 Antigravity discovers the plugin automatically (no restart needed). Open the side pane `+` menu → **Semantic Diff**, or ask your agent to present a semantic diff.
@@ -34,7 +34,7 @@ Antigravity discovers the plugin automatically (no restart needed). Open the sid
 ### Claude Code
 
 ```bash
-claude mcp add agentic-diff -- npx -y agentic-diff-checker
+claude mcp add agentic-diff -- npx -y agentic-diff
 ```
 
 ### Claude Desktop / Cursor / Windsurf / Generic MCP Hosts
@@ -46,7 +46,7 @@ Add to your MCP config (`mcpServers`):
   "mcpServers": {
     "agentic-diff": {
       "command": "npx",
-      "args": ["-y", "agentic-diff-checker"]
+      "args": ["-y", "agentic-diff"]
     }
   }
 }
@@ -57,9 +57,9 @@ Add to your MCP config (`mcpServers`):
 Inspect uncommitted git changes in the current repository (or try the built-in demos):
 
 ```bash
-npx -y agentic-diff-checker web --repo . --base HEAD
-npx -y agentic-diff-checker web --demo ts
-npx -y agentic-diff-checker web --demo cpp
+npx -y agentic-diff web --repo . --base HEAD
+npx -y agentic-diff web --demo ts
+npx -y agentic-diff web --demo cpp
 ```
 
 ---
@@ -67,8 +67,8 @@ npx -y agentic-diff-checker web --demo cpp
 ## Local Development
 
 ```bash
-git clone https://github.com/jakethorn/AgenticDiffChecker.git
-cd AgenticDiffChecker
+git clone https://github.com/jakethorn/AgenticDiff.git
+cd AgenticDiff
 npm install
 npm run build
 npm test
