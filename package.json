@@ -1,7 +1,8 @@
 {
   "name": "@jakethorn/agentic-diff",
-  "version": "0.2.0",
-  "description": "AST-aware, agent-intent-driven semantic diff MCP App with UML Diff, Tests, and standalone web preview",
+  "mcpName": "io.github.jakethorn/agentic-diff",
+  "version": "0.2.1",
+  "description": "Semantic diff MCP App showing AI reasoning alongside diffs, UML diagrams, and test reports.",
   "license": "MIT",
   "type": "module",
   "publishConfig": {

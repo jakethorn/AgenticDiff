@@ -2,7 +2,7 @@
   "name": "agentic-diff",
   "displayName": "AgenticDiff",
   "description": "AST-aware, agent-intent-driven semantic diff viewer with Decisions, UML Diff, Tests & Verification reports, and a 100% changed-line coverage audit.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "homepage": "https://github.com/jakethorn/AgenticDiff",
   "repository": "https://github.com/jakethorn/AgenticDiff",
   "logo": "assets/logo.svg",

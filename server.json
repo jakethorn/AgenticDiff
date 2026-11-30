@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jakethorn/agentic-diff",
+  "title": "AgenticDiff",
+  "description": "Semantic diff MCP App showing AI reasoning alongside diffs, UML diagrams, and test reports.",
+  "repository": {
+    "url": "https://github.com/jakethorn/AgenticDiff",
+    "source": "github",
+    "id": "1470381471"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@jakethorn/agentic-diff",
+      "version": "0.2.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

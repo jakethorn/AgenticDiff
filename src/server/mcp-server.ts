@@ -192,7 +192,7 @@ function makeStructuredPayload(session: DiffSession): Record<string, unknown> {
 export function createMcpServer(service: SessionService): McpServer {
   const server = new McpServer({
     name: 'agentic-diff',
-    version: '0.2.0',
+    version: '0.2.1',
   });
 
   // 1. Register the self-contained single-file HTML MCP App UI resource
