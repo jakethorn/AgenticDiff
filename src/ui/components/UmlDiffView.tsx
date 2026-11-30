@@ -700,7 +700,7 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Filter classes, files, or members"
             />
-            {searchQuery.length > 0 && (
+              {searchQuery.length > 0 && (
               <button
                 type="button"
                 className="uml-search-clear"
@@ -712,17 +712,6 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
               </button>
             )}
           </div>
-
-          <button
-            type="button"
-            className={`chip ${showUnchangedPublic ? 'active' : ''}`}
-            aria-pressed={showUnchangedPublic}
-            onClick={() => setShowUnchangedPublic((v) => !v)}
-            title="Show unchanged public fields and methods inside changed classes"
-          >
-            <Eye size={12} />
-            <span>Show unchanged public</span>
-          </button>
         </div>
 
         <div className="uml-toolbar-right">
@@ -761,13 +750,13 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
 
           <button
             type="button"
-            className={`icon-btn ${previewOpen ? 'active-comment' : ''}`}
-            aria-pressed={previewOpen}
-            onClick={() => setPreviewOpen((v) => !v)}
-            title={previewOpen ? 'Hide side diff preview' : 'Show side diff preview'}
+            className={`icon-btn ${showUnchangedPublic ? 'active-comment' : ''}`}
+            aria-pressed={showUnchangedPublic}
+            onClick={() => setShowUnchangedPublic((v) => !v)}
+            title="Show unchanged public fields and methods inside changed classes"
           >
-            {previewOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
-            <span>{previewOpen ? 'Hide Preview' : 'Show Preview'}</span>
+            <Eye size={12} />
+            <span>Show unchanged</span>
           </button>
         </div>
       </div>
@@ -816,6 +805,18 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
 
       {/* ==================== SPLIT STAGE + PREVIEW ==================== */}
       <div className="uml-body">
+        <button
+          type="button"
+          className={`uml-preview-pill ${previewOpen ? 'open' : ''}`}
+          aria-pressed={previewOpen}
+          onClick={() => setPreviewOpen((v) => !v)}
+          title={previewOpen ? 'Close code preview' : 'Open code preview'}
+          aria-label={previewOpen ? 'Close code preview' : 'Open code preview'}
+        >
+          {previewOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+          <span>Code Preview</span>
+        </button>
+
         {filteredGraph.nodes.length === 0 ? (
           <div className="uml-canvas-viewport uml-canvas-empty">
             <div className="empty-state">
@@ -1210,16 +1211,6 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
                         <span>Open in Overview</span>
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      className="icon-btn uml-preview-close-btn"
-                      onClick={() => setPreviewOpen(false)}
-                      aria-label="Close diff preview"
-                      title="Close diff preview"
-                    >
-                      <X size={13} />
-                    </button>
                   </div>
                 </div>
 
@@ -1289,17 +1280,6 @@ export const UmlDiffView: React.FC<UmlDiffViewProps> = ({
               </>
             ) : (
               <div className="uml-preview-empty" style={{ flex: 1 }}>
-                <div className="uml-preview-empty-top">
-                  <button
-                    type="button"
-                    className="icon-btn uml-preview-close-btn"
-                    onClick={() => setPreviewOpen(false)}
-                    aria-label="Close diff preview"
-                    title="Close diff preview"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
                 <Boxes size={22} />
                 <strong>Select a class, member, or edge</strong>
                 <p>Click any node header, member row, or relationship arrow to inspect its diff.</p>

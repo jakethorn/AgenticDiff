@@ -117,7 +117,7 @@ describe('UmlDiffView SSR rendering', () => {
     );
 
     expect(html).toContain('All Decisions');
-    expect(html).toContain('Show unchanged public');
+    expect(html).toContain('Show unchanged');
     expect(html).toContain('uml-card');
     expect(html).toContain('uml-arrow-extends');
     expect(html).toContain('uml-arrow-implements');
@@ -134,6 +134,22 @@ describe('UmlDiffView SSR rendering', () => {
     expect(html).toContain('src/packet_buffer.cpp');
     expect(html).toContain('unchanged public');
     expect(html).toContain('uml-diff-pill');
+
+    // Preview is toggled via top-right pill inside .uml-body (not toolbar Show/Hide Preview or X buttons)
+    expect(html).toContain('uml-preview-pill');
+    expect(html).not.toContain('Hide Preview');
+    expect(html).not.toContain('Show Preview');
+    expect(html).not.toContain('uml-preview-close-btn');
+
+    // "Show unchanged" sits to the right of "Fit" with matching icon-btn styling
+    const fitIdx = html.indexOf('>Fit</span>');
+    const unchangedIdx = html.indexOf('>Show unchanged</span>');
+    expect(fitIdx).toBeGreaterThan(-1);
+    expect(unchangedIdx).toBeGreaterThan(fitIdx);
+    const unchangedBtnStart = html.lastIndexOf('<button', unchangedIdx);
+    const unchangedBtnChunk = html.slice(unchangedBtnStart, unchangedIdx);
+    expect(unchangedBtnChunk).toContain('class="icon-btn');
+    expect(unchangedBtnChunk).not.toContain('class="chip');
   });
 
   it('renders SVG edge paths with added/deleted markers, connected active highlight, unrelated edge dimming, and review status classes', async () => {

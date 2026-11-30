@@ -1,9 +1,12 @@
 {
-  "name": "agentic-diff",
+  "name": "@jakethorn/agentic-diff",
   "version": "0.2.0",
   "description": "AST-aware, agent-intent-driven semantic diff MCP App with UML Diff, Tests, and standalone web preview",
   "license": "MIT",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "agentic-diff": "dist/server/cli.js"
   },

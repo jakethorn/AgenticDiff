@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const PACKAGE_NAME = 'agentic-diff';
+export const PACKAGE_NAME = '@jakethorn/agentic-diff';
 
 export interface InstallPluginOptions {
   homeDir?: string;

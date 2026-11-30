@@ -65,7 +65,7 @@ Requires **Node.js 20+**.
 Installs the plugin (MCP server, sidebar & side-pane entrypoints, and agent skill) automatically — no restart required:
 
 ```bash
-npx -y agentic-diff install
+npx -y @jakethorn/agentic-diff install
 ```
 
 Open the side pane **`+`** menu → **Semantic Diff**, or ask your agent to present a semantic diff.
@@ -73,7 +73,7 @@ Open the side pane **`+`** menu → **Semantic Diff**, or ask your agent to pres
 ### Claude Code
 
 ```bash
-claude mcp add agentic-diff -- npx -y agentic-diff
+claude mcp add agentic-diff -- npx -y @jakethorn/agentic-diff
 ```
 
 ### Claude Desktop, Cursor & Other MCP Clients
@@ -85,7 +85,7 @@ Add this entry under `mcpServers` in your MCP configuration:
   "mcpServers": {
     "agentic-diff": {
       "command": "npx",
-      "args": ["-y", "agentic-diff"]
+      "args": ["-y", "@jakethorn/agentic-diff"]
     }
   }
 }
@@ -96,9 +96,9 @@ Add this entry under `mcpServers` in your MCP configuration:
 Want to explore the UI first with built-in example refactors (no MCP setup needed)?
 
 ```bash
-npx -y agentic-diff web --demo ts      # TypeScript / React refactor demo
-npx -y agentic-diff web --demo cpp     # C / C++ refactor demo
-npx -y agentic-diff web --repo .       # Inspect uncommitted changes in your current repo
+npx -y @jakethorn/agentic-diff web --demo ts      # TypeScript / React refactor demo
+npx -y @jakethorn/agentic-diff web --demo cpp     # C / C++ refactor demo
+npx -y @jakethorn/agentic-diff web --repo .       # Inspect uncommitted changes in your current repo
 ```
 
 ---
